@@ -67,3 +67,28 @@ POSE_LANDMARK_IDX = {
     "mouth_img_left": 61,
     "mouth_img_right": 291,
 }
+
+# ---------------------------------------------------------------
+# FAZ 2 — PERCLOS ve Yorgunluk Risk Skoru (0-100)
+# ---------------------------------------------------------------
+EMA_ALPHA = 0.4                  # EMA yumuşatma katsayısı (1'e yakın = hızlı, gürültülü)
+
+# PERCLOS (Percentage of Eye Closure): son N saniyede gözün kapalı kaldığı süre oranı
+EYE_CLOSED_RATIO = 0.75          # Göz kapalı ⇔ EAR < 0.75 · EAR_base (kişiye göre bağıl eşik)
+PERCLOS_WINDOW_SEC = 60.0
+PERCLOS_WARMUP_SEC = 15.0        # Pencere dolana dek PERCLOS etkisi kademeli artar (sahte alarm önleme)
+PERCLOS_FULL = 0.30              # PERCLOS ≥ %30 → bileşen skoru 1.0 (literatürde ≥0.28 uyuşukluk)
+MAX_SAMPLE_GAP_SEC = 0.5         # Kareler arası boşluk bundan uzunsa tek örnek bu kadar sayılır
+
+# Diğer bileşenlerin "tam risk" noktaları (0 → risk yok, 1 → tam risk)
+EAR_RATIO_FULL = 0.60            # EAR, bazalın %60'ına düştüğünde bileşen = 1
+MAR_YAWN = 0.60                  # MAR bu değere ulaşınca esneme sayılır (bileşen = 1)
+PITCH_DEADZONE_DEG = 5.0         # Bazalden bu kadar öne eğilme normal sayılır
+PITCH_FULL_DEG = 25.0            # Bazalden bu kadar öne düşme → bileşen = 1
+
+# Ağırlıklar (toplam = 1.0)
+RISK_WEIGHTS = {"perclos": 0.45, "ear": 0.20, "mar": 0.15, "pitch": 0.20}
+
+# Seviye sınırları (skor 0-100)
+RISK_YELLOW = 35.0
+RISK_RED = 65.0
