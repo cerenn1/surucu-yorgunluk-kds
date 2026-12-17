@@ -11,7 +11,7 @@
 | Faz | Konu | Durum |
 |-----|------|-------|
 | 1 | Altyapı: CLAHE, MediaPipe Face Mesh (478 nokta), kalibrasyon, JSON profil | ✅ Tamamlandı |
-| 2 | PERCLOS + EAR/MAR/Pitch birleşik 0–100 Yorgunluk Risk Skoru | ⏳ Sırada |
+| 2 | PERCLOS + EAR/MAR/Pitch birleşik 0–100 Yorgunluk Risk Skoru | 🟡 Kod hazır, kamerayla test + commit bekliyor |
 | 3 | Pitch/Yaw ile dikkat dağınıklığı tespiti | ⬜ Başlanmadı |
 | 4 | Sesli uyarılar (müziksiz) + Şoför Vardiya Değişimi Önerisi | ⬜ Başlanmadı |
 | 5 | CSV loglama + Sürücü Güvenlik Karnesi (Jupyter) | ⬜ Başlanmadı |
@@ -30,11 +30,14 @@
 
 ## Faz 2 — Kontrol Listesi
 
-- [ ] EMA filtresi (gürültü azaltma)
-- [ ] PERCLOS: son 60 sn göz kapalı kalma yüzdesi (kapalı ⇔ EAR < 0.75·EAR_base)
-- [ ] EAR + MAR + Pitch + PERCLOS birleşimi 0–100 risk skoru, 3 seviye (Yeşil/Sarı/Kırmızı)
-- [ ] Canlı HUD'da skor
-- [ ] Birim testler
+- [x] EMA filtresi (`EMAFilter`, α = `config.EMA_ALPHA`)
+- [x] PERCLOS: son 60 sn, süre-ağırlıklı, kapalı ⇔ EAR < 0.75·EAR_base (`PerclosTracker`)
+- [x] 0–100 risk skoru: 0.45·PERCLOS + 0.20·EAR + 0.15·MAR + 0.20·Pitch; seviyeler <35 / 35–65 / ≥65 (`FatigueMonitor`)
+- [x] Canlı HUD (`src/phase2_app.py` → `run_phase2(driver_name)`), notebook hücresi 5
+- [x] Birim testler (`tests/test_fatigue.py`, 10 test geçti)
+- [ ] Gerçek kamerayla elle test (kullanıcı) ve commit
+
+Yeni dosyalar: `src/fatigue.py`, `src/phase2_app.py`, `tests/test_fatigue.py`; `src/config.py` sonuna Faz 2 bölümü eklendi.
 
 ## Faz 3–6 — Kontrol Listesi
 
@@ -46,11 +49,12 @@
 
 ## Şu An Neredeyiz?
 
-Faz 1 GitHub'da yayında (`4057ab7`). Faz 2 geliştirmesine başlanıyor.
+Faz 2 kodu yazıldı, birim testleri geçiyor. Kamerayla elle test ve commit kullanıcıda.
 
 ## Sonraki Adım
 
-Faz 2'yi tamamla, kullanıcı onayından sonra Faz 3'e geç.
+Kullanıcı Faz 2'yi onaylayınca **Faz 3** (Pitch/Yaw ile dikkat dağınıklığı). Faz 3 `FatigueMonitor`'ün
+yanında ayrı bir `DistractionMonitor` olarak eklenecek; Faz 2 kodu değişmeyecek.
 
 ## Notlar
 
