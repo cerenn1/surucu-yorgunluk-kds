@@ -1,0 +1,10 @@
+# Kişiselleştirilmiş Şoför Yorgunluk ve Vardiya Karar Destek Sistemi
+# Önerilen Python sürümü: 3.10 - 3.12 (64-bit)
+opencv-python>=4.9
+mediapipe>=0.10.14
+numpy>=1.26
+pandas>=2.1
+matplotlib>=3.8
+pyttsx3>=2.90
+Pillow>=10.0
+jupyter>=1.0

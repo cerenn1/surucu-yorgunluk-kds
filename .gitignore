@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Model dosyası (ilk çalıştırmada otomatik indirilir)
+models/*.task
+
+# Kişisel sürücü profilleri ve sürüş kayıtları (kişisel veri)
+data/driver_profiles.json
+logs/*.csv
+
+# Klasörlerin repoda kalması için
+!data/.gitkeep
+!logs/.gitkeep
+!models/.gitkeep
+
+# İşletim sistemi / editör
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
