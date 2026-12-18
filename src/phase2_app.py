@@ -7,6 +7,7 @@ Faz 1 bileşenleri (kamera, ön işleme, yüz ağı, geometri) aynen kullanılı
 Kısayollar: Q/ESC çıkış · N gece simülasyonu · C CLAHE · M yüz ağı · R skoru sıfırla
 """
 import time
+from contextlib import nullcontext
 
 import cv2
 
@@ -19,6 +20,7 @@ from .face_landmarks import FaceMeshDetector, draw_face_mesh
 from .fatigue import LEVEL_LABELS, FatigueMonitor
 from .geometry import draw_pose_axis, estimate_head_pose, mean_ear, mouth_aspect_ratio
 from .phase1_app import CYAN, GRAY, GREEN, RED, WHITE, YELLOW
+from .session_log import SessionLogger
 from .preprocessing import LightingEnhancer, simulate_night
 from .ui import draw_texts, panel, progress_bar
 
@@ -26,10 +28,12 @@ LEVEL_COLOR = {"DUSUK": GREEN, "ORTA": YELLOW, "YUKSEK": RED}
 FACE_LOST_RESET_SEC = 5.0   # Yüz bu kadar süre kayıpsa PERCLOS penceresi sıfırlanır
 
 
-def run_phase2(driver_name: str, attention: bool = False, alerts: bool = False):
+def run_phase2(driver_name: str, attention: bool = False, alerts: bool = False,
+               log: bool = False):
     """
     Canlı risk skorunu çalıştırır. attention=True ise Faz 3 dikkat dağınıklığı paneli de açılır.
     alerts=True ise Faz 4 sesli/ekran uyarıları ve vardiya önerisi de açılır (dikkat modülü de açılır).
+    log=True ise oturum logs/ altına CSV olarak kaydedilir (yol: run_phase2.last_log_path).
     Oturum sonunda son FatigueState'i döndürür.
     """
     profile = load_profile(driver_name)
@@ -42,11 +46,15 @@ def run_phase2(driver_name: str, attention: bool = False, alerts: bool = False):
     att_monitor = AttentionMonitor(profile) if attention else None
     alert_mgr = AlertManager() if alerts else None
     att = decision = None
+    logger = SessionLogger(driver_name) if log else None
+    run_phase2.last_log_path = logger.path if logger else None
+    if logger:
+        print("Sürüş kaydı:", logger.path)
     enhancer = LightingEnhancer()
     night_mode, show_mesh = False, True
     state, last_face_t, fail_count = None, time.monotonic(), 0
 
-    with FaceMeshDetector() as detector, CameraSession() as cam:
+    with FaceMeshDetector() as detector, CameraSession() as cam, (logger or nullcontext()):
         while True:
             ok, frame = cam.read()
             if not ok:
@@ -64,6 +72,7 @@ def run_phase2(driver_name: str, attention: bool = False, alerts: bool = False):
 
             landmarks = detector.detect(frame)
             now = time.monotonic()
+            measured = False
             if landmarks is not None:
                 pose = estimate_head_pose(landmarks, w, h)
                 if show_mesh:
@@ -77,13 +86,17 @@ def run_phase2(driver_name: str, attention: bool = False, alerts: bool = False):
                     if alert_mgr:
                         decision = alert_mgr.update(now, state, att)
                     last_face_t = now
+                    measured = True
+                    if logger:
+                        logger.log(now, state, att, decision, pose)
             elif now - last_face_t > FACE_LOST_RESET_SEC:
+                # Sürüş süresi ve uyarı geçmişi (vardiya önerisi için) korunur
                 monitor.reset()
                 if att_monitor:
                     att_monitor.reset()
-                if alert_mgr:
-                    alert_mgr.reset()
                 state = att = decision = None
+            if logger and not measured:
+                logger.log(now, face=False)
 
             frame = render_risk_hud(frame, state, landmarks is not None, monitor)
             if att_monitor:
