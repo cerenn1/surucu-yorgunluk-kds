@@ -8,7 +8,10 @@ Kısayollar: Q/ESC çıkış · N gece simülasyonu · C CLAHE · M yüz ağı �
 """
 import time
 
+import cv2
+
 from . import config
+from .alerts import RED as ALERT_RED, YELLOW as ALERT_YELLOW, AlertManager
 from .attention import KIND_LABELS, AttentionMonitor
 from .calibration import load_profile
 from .camera import CameraSession
@@ -23,9 +26,10 @@ LEVEL_COLOR = {"DUSUK": GREEN, "ORTA": YELLOW, "YUKSEK": RED}
 FACE_LOST_RESET_SEC = 5.0   # Yüz bu kadar süre kayıpsa PERCLOS penceresi sıfırlanır
 
 
-def run_phase2(driver_name: str, attention: bool = False):
+def run_phase2(driver_name: str, attention: bool = False, alerts: bool = False):
     """
     Canlı risk skorunu çalıştırır. attention=True ise Faz 3 dikkat dağınıklığı paneli de açılır.
+    alerts=True ise Faz 4 sesli/ekran uyarıları ve vardiya önerisi de açılır (dikkat modülü de açılır).
     Oturum sonunda son FatigueState'i döndürür.
     """
     profile = load_profile(driver_name)
@@ -34,8 +38,10 @@ def run_phase2(driver_name: str, attention: bool = False):
     print("Profil yüklendi →", profile.summary())
 
     monitor = FatigueMonitor(profile)
+    attention = attention or alerts
     att_monitor = AttentionMonitor(profile) if attention else None
-    att = None
+    alert_mgr = AlertManager() if alerts else None
+    att = decision = None
     enhancer = LightingEnhancer()
     night_mode, show_mesh = False, True
     state, last_face_t, fail_count = None, time.monotonic(), 0
@@ -68,16 +74,22 @@ def run_phase2(driver_name: str, attention: bool = False):
                                            mouth_aspect_ratio(landmarks), pose.pitch)
                     if att_monitor:
                         att = att_monitor.update(now, pose.yaw, pose.pitch)
+                    if alert_mgr:
+                        decision = alert_mgr.update(now, state, att)
                     last_face_t = now
             elif now - last_face_t > FACE_LOST_RESET_SEC:
                 monitor.reset()
                 if att_monitor:
                     att_monitor.reset()
-                state = att = None
+                if alert_mgr:
+                    alert_mgr.reset()
+                state = att = decision = None
 
             frame = render_risk_hud(frame, state, landmarks is not None, monitor)
             if att_monitor:
                 frame = render_attention_hud(frame, att)
+            if decision:
+                frame = render_alert_hud(frame, decision)
             key = cam.show(frame)
             if key in (ord("q"), ord("Q"), 27) or cam.window_closed():
                 break
@@ -91,7 +103,9 @@ def run_phase2(driver_name: str, attention: bool = False):
                 monitor.reset()
                 if att_monitor:
                     att_monitor.reset()
-                state = att = None
+                if alert_mgr:
+                    alert_mgr.reset()
+                state = att = decision = None
     return state
 
 
@@ -149,3 +163,19 @@ def render_attention_hud(frame, att):
     draw = draw_texts(frame, texts)
     frame[:] = draw
     return frame
+
+
+def render_alert_hud(frame, decision):
+    """Faz 4: ekran kenarlığı + alt uyarı bandı + vardiya önerisi."""
+    h, w = frame.shape[:2]
+    texts = []
+    if decision.level in (ALERT_YELLOW, ALERT_RED):
+        color = YELLOW if decision.level == ALERT_YELLOW else RED
+        cv2.rectangle(frame, (0, 0), (w - 1, h - 1), color, 8)
+        panel(frame, w // 2 - 330, h - 130, w // 2 + 330, h - 70, color=(0, 0, 0), alpha=0.7)
+        texts.append((f"! {decision.message}", (w // 2 - 310, h - 122), color, 30))
+    if decision.shift:
+        panel(frame, 10, 140, 460, 215, color=(0, 0, 120), alpha=0.75)
+        texts += [("ŞOFÖR DEĞİŞİMİ ÖNERİLİR", (20, 146), WHITE, 22),
+                  (decision.shift.reason, (20, 178), WHITE, 15)]
+    return draw_texts(frame, texts)
