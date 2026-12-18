@@ -92,3 +92,17 @@ RISK_WEIGHTS = {"perclos": 0.45, "ear": 0.20, "mar": 0.15, "pitch": 0.20}
 # Seviye sınırları (skor 0-100)
 RISK_YELLOW = 35.0
 RISK_RED = 65.0
+
+# ---------------------------------------------------------------
+# FAZ 3 — Dikkat dağınıklığı (Yaw / Pitch, kişisel bazale göre)
+# ---------------------------------------------------------------
+YAW_AWAY_DEG = 25.0              # Bazalden bu kadar yana dönüş → "yoldan göz ayırma" adayı
+PITCH_DOWN_DEG = 20.0            # Bazalden bu kadar aşağı eğilme → "aşağı bakma" adayı
+AWAY_MIN_SEC = 2.0               # Yan bakış bu süreyi aşarsa olay sayılır
+DOWN_MIN_SEC = 2.0               # Aşağı bakış bu süreyi aşarsa olay sayılır
+DISTRACT_FULL_SEC = 5.0          # Kesintisiz dağınıklık bu süreye ulaşınca anlık bileşen = 1
+DISTRACT_WINDOW_SEC = 60.0       # Dağınıklık oranı penceresi
+DISTRACT_RATIO_FULL = 0.30       # Pencerenin %30'u dağınıksa orana bağlı bileşen = 1
+DISTRACT_WEIGHTS = {"current": 0.6, "ratio": 0.4}
+DISTRACT_YELLOW = 35.0
+DISTRACT_RED = 65.0
