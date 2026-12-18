@@ -106,3 +106,25 @@ DISTRACT_RATIO_FULL = 0.30       # Pencerenin %30'u dağınıksa orana bağlı b
 DISTRACT_WEIGHTS = {"current": 0.6, "ratio": 0.4}
 DISTRACT_YELLOW = 35.0
 DISTRACT_RED = 65.0
+
+# ---------------------------------------------------------------
+# FAZ 4 — Uyarılar ve Şoför Vardiya Değişimi Önerisi
+# (müzik YOK: yalnızca kısa otomotiv tipi bip/alarm + kısa sesli mesaj)
+# ---------------------------------------------------------------
+ALERT_HOLD_SEC = 1.5             # Seviye bu süre kesintisiz sürerse uyarı verilir (titremeyi önler)
+ALERT_YELLOW_COOLDOWN_SEC = 12.0 # Aynı seviyedeki sarı uyarı tekrarı arası
+ALERT_RED_COOLDOWN_SEC = 6.0     # Kırmızı uyarı tekrarı arası
+ALERT_SOUND_ENABLED = True       # False: sessiz mod (yalnızca ekran/log)
+ALERT_VOICE_ENABLED = True       # False: yalnızca bip, konuşma yok
+
+ALERT_MSG_YELLOW = "Lütfen yola odaklanın"
+ALERT_MSG_RED = "Yorgunluk tespit edildi, mola verin"
+ALERT_MSG_RED_ATTENTION = "Tehlikeli dikkat dağınıklığı, yola odaklanın"
+
+# Şoför vardiya değişimi önerisi — DEMO İÇİN bu değerleri küçültün (ör. SHIFT_MAX_DRIVE_SEC = 90)
+SHIFT_MAX_DRIVE_SEC = 4.5 * 3600 # Kesintisiz sürüş üst sınırı (AB mevzuatı: 4,5 saat)
+SHIFT_WINDOW_SEC = 600.0         # Tekrarlayan uyarılar için bakılan pencere (10 dk)
+SHIFT_RED_COUNT = 3              # Pencerede bu kadar kırmızı uyarı → vardiya önerisi
+SHIFT_ALERT_COUNT = 6            # Pencerede bu kadar toplam (sarı+kırmızı) uyarı → öneri
+SHIFT_REPEAT_SEC = 120.0         # Öneri ekranda/seste bu aralıkla yinelenir
+ALERT_MSG_SHIFT = "Şoför değişimi önerilir"
