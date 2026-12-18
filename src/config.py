@@ -128,3 +128,16 @@ SHIFT_RED_COUNT = 3              # Pencerede bu kadar kırmızı uyarı → vard
 SHIFT_ALERT_COUNT = 6            # Pencerede bu kadar toplam (sarı+kırmızı) uyarı → öneri
 SHIFT_REPEAT_SEC = 120.0         # Öneri ekranda/seste bu aralıkla yinelenir
 ALERT_MSG_SHIFT = "Şoför değişimi önerilir"
+
+# ---------------------------------------------------------------
+# FAZ 5 — Sürüş kaydı (CSV) ve Sürücü Güvenlik Karnesi
+# ---------------------------------------------------------------
+LOG_INTERVAL_SEC = 0.5           # Normal satır aralığı; uyarı/olay anları her zaman yazılır
+# Karne cezaları (100'den düşülür, her biri üst sınırlı)
+SCORE_PENALTY = {
+    "mean_fatigue":   (0.5, 30),  # ortalama yorgunluk skoru × 0.5, en fazla 30 puan
+    "red_time_pct":   (1.0, 25),  # kırmızı seviyede geçen süre yüzdesi × 1.0, en fazla 25
+    "red_alerts":     (5.0, 20),  # her kırmızı uyarı 5 puan, en fazla 20
+    "yellow_alerts":  (1.5, 10),  # her sarı uyarı 1.5 puan, en fazla 10
+    "distractions":   (2.0, 15),  # her dikkat dağınıklığı olayı 2 puan, en fazla 15
+}
