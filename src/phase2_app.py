@@ -9,6 +9,7 @@ Kısayollar: Q/ESC çıkış · N gece simülasyonu · C CLAHE · M yüz ağı �
 import time
 
 from . import config
+from .attention import KIND_LABELS, AttentionMonitor
 from .calibration import load_profile
 from .camera import CameraSession
 from .face_landmarks import FaceMeshDetector, draw_face_mesh
@@ -22,14 +23,19 @@ LEVEL_COLOR = {"DUSUK": GREEN, "ORTA": YELLOW, "YUKSEK": RED}
 FACE_LOST_RESET_SEC = 5.0   # Yüz bu kadar süre kayıpsa PERCLOS penceresi sıfırlanır
 
 
-def run_phase2(driver_name: str):
-    """Canlı risk skorunu çalıştırır. Oturum sonunda son FatigueState'i döndürür."""
+def run_phase2(driver_name: str, attention: bool = False):
+    """
+    Canlı risk skorunu çalıştırır. attention=True ise Faz 3 dikkat dağınıklığı paneli de açılır.
+    Oturum sonunda son FatigueState'i döndürür.
+    """
     profile = load_profile(driver_name)
     if profile is None:
         raise RuntimeError(f"'{driver_name}' için kayıtlı profil yok. Önce run_phase1() ile kalibre edin.")
     print("Profil yüklendi →", profile.summary())
 
     monitor = FatigueMonitor(profile)
+    att_monitor = AttentionMonitor(profile) if attention else None
+    att = None
     enhancer = LightingEnhancer()
     night_mode, show_mesh = False, True
     state, last_face_t, fail_count = None, time.monotonic(), 0
@@ -60,12 +66,18 @@ def run_phase2(driver_name: str):
                     draw_pose_axis(frame, landmarks, pose)
                     state = monitor.update(now, mean_ear(landmarks),
                                            mouth_aspect_ratio(landmarks), pose.pitch)
+                    if att_monitor:
+                        att = att_monitor.update(now, pose.yaw, pose.pitch)
                     last_face_t = now
             elif now - last_face_t > FACE_LOST_RESET_SEC:
                 monitor.reset()
-                state = None
+                if att_monitor:
+                    att_monitor.reset()
+                state = att = None
 
             frame = render_risk_hud(frame, state, landmarks is not None, monitor)
+            if att_monitor:
+                frame = render_attention_hud(frame, att)
             key = cam.show(frame)
             if key in (ord("q"), ord("Q"), 27) or cam.window_closed():
                 break
@@ -77,7 +89,9 @@ def run_phase2(driver_name: str):
                 show_mesh = not show_mesh
             elif key in (ord("r"), ord("R")):
                 monitor.reset()
-                state = None
+                if att_monitor:
+                    att_monitor.reset()
+                state = att = None
     return state
 
 
@@ -111,3 +125,27 @@ def render_risk_hud(frame, st, face_found, monitor):
         texts.append(("YÜZ ALGILANAMADI — kameraya bakın", (w // 2 - 190, h - 60), RED, 24))
     texts.append(("Q: Çıkış  N: Gece  C: CLAHE  M: Ağ  R: Skoru sıfırla", (20, 16), GRAY, 14))
     return draw_texts(frame, texts)
+
+
+def render_attention_hud(frame, att):
+    """Faz 3: sağ tarafta, risk panelinin altında dikkat dağınıklığı paneli."""
+    w = frame.shape[1]
+    x0, y0 = w - 330, 260
+    panel(frame, x0, y0, w - 10, y0 + 150)
+    texts = [("DİKKAT DAĞINIKLIĞI", (x0 + 10, y0 + 6), CYAN, 17)]
+    if att is None:
+        texts.append(("Ölçüm bekleniyor...", (x0 + 10, y0 + 40), GRAY, 18))
+    else:
+        color = LEVEL_COLOR[att.level]
+        status = KIND_LABELS[att.kind]
+        if att.kind:
+            status += f"  {att.duration:.1f} sn"
+        texts += [
+            (f"{att.score:5.1f} / 100", (x0 + 10, y0 + 30), color, 28),
+            (status, (x0 + 10, y0 + 66), RED if att.event_active else (YELLOW if att.kind else GREEN), 18),
+            (f"Yaw Δ {att.yaw_delta:+5.1f}°   Pitch Δ {att.pitch_delta:+5.1f}°", (x0 + 10, y0 + 92), WHITE, 16),
+            (f"Olay sayısı: {att.event_count}   Son 60 sn: %{100 * att.ratio:3.0f}", (x0 + 10, y0 + 114), GRAY, 16),
+        ]
+    draw = draw_texts(frame, texts)
+    frame[:] = draw
+    return frame
