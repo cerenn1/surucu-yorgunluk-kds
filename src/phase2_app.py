@@ -25,6 +25,7 @@ from .preprocessing import LightingEnhancer, simulate_night
 from .ui import draw_texts, panel, progress_bar
 
 LEVEL_COLOR = {"DUSUK": GREEN, "ORTA": YELLOW, "YUKSEK": RED}
+PANEL_ALPHA = 0.78          # Sağ panellerin koyuluğu (açık arka planda okunabilirlik)
 FACE_LOST_RESET_SEC = 5.0   # Yüz bu kadar süre kayıpsa PERCLOS penceresi sıfırlanır
 
 
@@ -126,7 +127,7 @@ def render_risk_hud(frame, st, face_found, monitor):
     h, w = frame.shape[:2]
     texts = []
     x0 = w - 330
-    panel(frame, x0, 10, w - 10, 250)
+    panel(frame, x0, 10, w - 10, 258, alpha=PANEL_ALPHA)
     texts.append(("YORGUNLUK RİSKİ", (x0 + 10, 16), CYAN, 17))
 
     if st is None:
@@ -134,19 +135,21 @@ def render_risk_hud(frame, st, face_found, monitor):
     else:
         color = LEVEL_COLOR[st.level]
         texts += [
-            (f"{st.score:5.1f} / 100", (x0 + 10, 40), color, 32),
-            (f"Seviye: {LEVEL_LABELS[st.level]}", (x0 + 10, 82), color, 20),
+            (f"{st.score:5.1f} / 100", (x0 + 10, 40), color, 32, 2),
+            (f"Seviye: {LEVEL_LABELS[st.level]}", (x0 + 10, 82), color, 20, 2),
             (f"PERCLOS (60 sn): %{100 * st.perclos:4.1f}", (x0 + 10, 112), WHITE, 17),
             (f"Gözler: {'KAPALI' if st.eye_closed else 'açık'}   EAR {st.ear:.3f}",
-             (x0 + 10, 136), RED if st.eye_closed else WHITE, 17),
+             (x0 + 10, 136), RED if st.eye_closed else WHITE, 17, 2 if st.eye_closed else 0),
             (f"MAR {st.mar:.2f}   Pitch {st.pitch:+5.1f}°", (x0 + 10, 160), WHITE, 17),
         ]
         progress_bar(frame, x0 + 10, 190, 300, 18, st.score / 100.0, color=color)
+        # Bileşen katkıları 2×2 ızgara (tek satırda üst üste biniyordu)
         for i, (k, label) in enumerate([("perclos", "PERCLOS"), ("ear", "EAR"),
                                         ("mar", "MAR"), ("pitch", "Pitch")]):
-            texts.append((f"{label} {100 * st.components[k]:3.0f}", (x0 + 10 + i * 78, 216), GRAY, 14))
+            cx, cy = x0 + 10 + (i % 2) * 150, 214 + (i // 2) * 20
+            texts.append((f"{label}: {100 * st.components[k]:3.0f}", (cx, cy), GRAY, 14))
         if monitor.perclos.coverage < config.PERCLOS_WARMUP_SEC:
-            panel(frame, 12, h - 66, 300, h - 38, alpha=0.75)
+            panel(frame, 12, h - 66, 250, h - 38, alpha=0.75)
             texts.append((f"PERCLOS ısınıyor: {monitor.perclos.coverage:.0f}/{config.PERCLOS_WARMUP_SEC:.0f} sn",
                           (20, h - 62), YELLOW, 16))
     if not face_found:
@@ -158,8 +161,8 @@ def render_risk_hud(frame, st, face_found, monitor):
 def render_attention_hud(frame, att):
     """Faz 3: sağ tarafta, risk panelinin altında dikkat dağınıklığı paneli."""
     w = frame.shape[1]
-    x0, y0 = w - 330, 260
-    panel(frame, x0, y0, w - 10, y0 + 150)
+    x0, y0 = w - 330, 266
+    panel(frame, x0, y0, w - 10, y0 + 138, alpha=PANEL_ALPHA)
     texts = [("DİKKAT DAĞINIKLIĞI", (x0 + 10, y0 + 6), CYAN, 17)]
     if att is None:
         texts.append(("Ölçüm bekleniyor...", (x0 + 10, y0 + 40), GRAY, 18))
@@ -169,8 +172,8 @@ def render_attention_hud(frame, att):
         if att.kind:
             status += f"  {att.duration:.1f} sn"
         texts += [
-            (f"{att.score:5.1f} / 100", (x0 + 10, y0 + 30), color, 28),
-            (status, (x0 + 10, y0 + 66), RED if att.event_active else (YELLOW if att.kind else GREEN), 18),
+            (f"{att.score:5.1f} / 100", (x0 + 10, y0 + 30), color, 28, 2),
+            (status, (x0 + 10, y0 + 66), RED if att.event_active else (YELLOW if att.kind else GREEN), 18, 2),
             (f"Yaw Δ {att.yaw_delta:+5.1f}°   Pitch Δ {att.pitch_delta:+5.1f}°", (x0 + 10, y0 + 92), WHITE, 16),
             (f"Olay sayısı: {att.event_count}   Son 60 sn: %{100 * att.ratio:3.0f}", (x0 + 10, y0 + 114), GRAY, 16),
         ]
@@ -187,7 +190,7 @@ def render_alert_hud(frame, decision):
         color = YELLOW if decision.level == ALERT_YELLOW else RED
         cv2.rectangle(frame, (0, 0), (w - 1, h - 1), color, 8)
         panel(frame, w // 2 - 330, h - 130, w // 2 + 330, h - 70, color=(0, 0, 0), alpha=0.7)
-        texts.append((f"! {decision.message}", (w // 2 - 310, h - 122), color, 30))
+        texts.append((f"! {decision.message}", (w // 2 - 310, h - 122), color, 30, 2))
     if decision.shift:
         panel(frame, 10, 140, 460, 215, color=(0, 0, 120), alpha=0.75)
         texts += [("ŞOFÖR DEĞİŞİMİ ÖNERİLİR", (20, 146), WHITE, 22),
