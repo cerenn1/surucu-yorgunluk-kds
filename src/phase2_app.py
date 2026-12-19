@@ -146,8 +146,9 @@ def render_risk_hud(frame, st, face_found, monitor):
                                         ("mar", "MAR"), ("pitch", "Pitch")]):
             texts.append((f"{label} {100 * st.components[k]:3.0f}", (x0 + 10 + i * 78, 216), GRAY, 14))
         if monitor.perclos.coverage < config.PERCLOS_WARMUP_SEC:
+            panel(frame, 12, h - 66, 300, h - 38, alpha=0.75)
             texts.append((f"PERCLOS ısınıyor: {monitor.perclos.coverage:.0f}/{config.PERCLOS_WARMUP_SEC:.0f} sn",
-                          (20, h - 60), YELLOW, 16))
+                          (20, h - 62), YELLOW, 16))
     if not face_found:
         texts.append(("YÜZ ALGILANAMADI — kameraya bakın", (w // 2 - 190, h - 60), RED, 24))
     texts.append(("Q: Çıkış  N: Gece  C: CLAHE  M: Ağ  R: Skoru sıfırla", (20, 16), GRAY, 14))
