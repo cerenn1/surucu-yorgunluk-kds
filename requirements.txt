@@ -1,10 +1,12 @@
 # Kişiselleştirilmiş Şoför Yorgunluk ve Vardiya Karar Destek Sistemi
-# Önerilen Python sürümü: 3.10 - 3.12 (64-bit)
-opencv-python>=4.9
-mediapipe>=0.10.14
+# Python 3.10 - 3.13 (64-bit). Geliştirme ve test: Windows 11, Python 3.13.
+opencv-python>=4.9      # kamera, CLAHE, solvePnP, HUD çizimi
+mediapipe>=0.10.14      # Face Landmarker (478 nokta)
 numpy>=1.26
-pandas>=2.1
-matplotlib>=3.8
-pyttsx3>=2.90
-Pillow>=10.0
+pandas>=2.1             # CSV kaydı analizi ve güvenlik karnesi
+matplotlib>=3.8         # zaman bazlı grafikler
+pyttsx3>=2.90           # çevrimdışı kısa sesli uyarılar
+Pillow>=10.0            # HUD'da Türkçe karakterli metin
 jupyter>=1.0
+# Bip sesleri için Python'un yerleşik 'winsound' modülü kullanılır (yalnızca Windows);
+# diğer işletim sistemlerinde terminal zili ile sessizce devam edilir.
