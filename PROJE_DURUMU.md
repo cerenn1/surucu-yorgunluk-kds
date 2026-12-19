@@ -12,10 +12,10 @@
 |-----|------|-------|
 | 1 | Altyapı: CLAHE, MediaPipe Face Mesh (478 nokta), kalibrasyon, JSON profil | ✅ Tamamlandı |
 | 2 | PERCLOS + EAR/MAR/Pitch birleşik 0–100 Yorgunluk Risk Skoru | ✅ Tamamlandı |
-| 3 | Pitch/Yaw ile dikkat dağınıklığı tespiti | ✅ Kod + testler hazır, kamerayla deneme bekliyor |
-| 4 | Sesli uyarılar (müziksiz) + Şoför Vardiya Değişimi Önerisi | ✅ Kod + testler hazır, kamerayla deneme bekliyor |
-| 5 | CSV loglama + Sürücü Güvenlik Karnesi (Jupyter) | ✅ Kod + testler hazır, gerçek oturumla deneme bekliyor |
-| 6 | README.md + son kod temizliği | ⬜ Sırada |
+| 3 | Pitch/Yaw ile dikkat dağınıklığı tespiti | ✅ Tamamlandı |
+| 4 | Sesli uyarılar (müziksiz) + Şoför Vardiya Değişimi Önerisi | ✅ Tamamlandı |
+| 5 | CSV loglama + Sürücü Güvenlik Karnesi (Jupyter) | ✅ Tamamlandı |
+| 6 | README.md + son kod temizliği | ✅ Tamamlandı |
 
 ## Faz 1 — Tamamlanan Altyapı
 
@@ -33,7 +33,7 @@
 - [x] EMA filtresi (`EMAFilter`, α = `config.EMA_ALPHA`)
 - [x] PERCLOS: son 60 sn, süre-ağırlıklı, kapalı ⇔ EAR < 0.75·EAR_base (`PerclosTracker`)
 - [x] 0–100 risk skoru: 0.45·PERCLOS + 0.20·EAR + 0.15·MAR + 0.20·Pitch; seviyeler <35 / 35–65 / ≥65 (`FatigueMonitor`)
-- [x] Canlı HUD (`src/phase2_app.py` → `run_phase2(driver_name)`), notebook bölüm 5
+- [x] Canlı HUD (şimdi `src/app.py`; `run_phase2(driver_name)` geriye uyumlu), notebook bölüm 5
 - [x] Birim testler (`tests/test_fatigue.py`)
 
 ## Faz 3 — Dikkat Dağınıklığı (`src/attention.py`)
@@ -44,7 +44,7 @@
 - [x] Dikkat skoru 0–100 = 100·(0.6·anlık süre/5 sn + 0.4·60 sn oranı/%30)
 - [x] HUD paneli: `run_phase2(name, attention=True)`
 - [x] Testler (`tests/test_attention.py`)
-- [ ] Kamerayla elle deneme
+- [x] Kamerayla elle deneme (kullanıcı, tüm senaryolar başarılı)
 
 ## Faz 4 — Uyarılar ve Vardiya Önerisi (`src/alerts.py`)
 
@@ -55,7 +55,7 @@
       (demo için `config.SHIFT_*` küçültülür; notebook bölüm 6'da `DEMO = True`)
 - [x] HUD: renkli kenarlık + uyarı bandı + vardiya önerisi kutusu: `run_phase2(name, alerts=True)`
 - [x] Testler (`tests/test_alerts.py`, sahte ses backend'iyle)
-- [ ] Kamerayla elle deneme (ses seviyesi, Türkçe ses motoru var mı)
+- [x] Kamerayla elle deneme (sarı/kırmızı bant, sesler ve vardiya önerisi doğrulandı)
 
 ## Faz 5 — Kayıt ve Güvenlik Karnesi
 
@@ -64,24 +64,28 @@
 - [x] Zaman grafikleri: skorlar + uyarı işaretleri, PERCLOS/EAR, Pitch/Yaw + dikkat olayları
 - [x] Canlı döngüde kayıt: `run_phase2(name, alerts=True, log=True)`; notebook bölüm 6–7
 - [x] Testler (`tests/test_session_log.py`)
-- [ ] Gerçek bir oturumla karne/grafik kontrolü
+- [x] Gerçek bir oturumla karne/grafik kontrolü
 
-## Faz 6 — Kontrol Listesi
+## Faz 6 — README ve Son Temizlik
 
-- [ ] README.md: formüller, mimari diyagramı, kurulum, kullanım, test komutu
-- [ ] Kod temizliği: `phase2_app.py` → tüm fazları kapsadığı için `app.py`/`run_system` adıyla toparlama
-- [ ] `requirements.txt` gözden geçirme
+- [x] HUD: "PERCLOS ısınıyor" yazısına yarı saydam koyu kutu
+- [x] HUD: sağ panellerde koyu zemin + konturlu (siyah dış çizgili) uyarı yazıları; bileşen etiketleri 2×2 ızgara
+- [x] Kod temizliği: canlı uygulama `src/app.py` → `run_system(name, attention=True, alerts=True, log=True)`;
+      HUD renkleri `src/ui.py`'de; `src/phase2_app.py` yalnızca geriye uyumluluk; sürüm 1.0.0
+- [x] Notebook bölüm 6–7 `run_system` kullanıyor; karne hücresi tek başına çalışabiliyor
+- [x] `requirements.txt` gözden geçirildi (Python 3.13, paket açıklamaları, winsound notu)
+- [x] README.md: formüller, mimari, kurulum, kullanım, kısayollar, testler, gizlilik, sınırlamalar, kaynaklar
 
 ## Şu An Neredeyiz?
 
-Faz 3, 4 ve 5'in kodu ve testleri commit'lendi (toplam 32 test geçiyor). Tümü notebook bölüm 6–7'den
-tek çağrıyla çalışıyor. Kamerayla uçtan uca deneme kullanıcıda.
+Faz 1–6 tamamlandı ve GitHub'a gönderildi. 32 birim testi geçiyor.
 
-## Sonraki Adım
+## Sonraki Adım (isteğe bağlı geliştirmeler)
 
-1. Notebook bölüm 6'yı `DEMO = True` ile çalıştır, gözleri kapatma / yana bakma / aşağı bakma dene, bölüm 7'de karneyi incele.
-2. Eşik ayarı gerekirse yalnızca `src/config.py` değişir.
-3. Ardından **Faz 6** (README + temizlik).
+- Daha fazla sürücüyle eşik doğrulaması (yanlış alarm oranı ölçümü)
+- Kızılötesi (IR) kamera ile gece testi
+- Birden fazla oturumu karşılaştıran sürücü geçmişi raporu
+- Ekran görüntüleri / demo GIF'i README'ye ekleme
 
 ## Notlar
 
