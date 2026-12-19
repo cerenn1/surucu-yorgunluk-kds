@@ -30,15 +30,18 @@ def _font(size: int):
 
 def draw_texts(frame: np.ndarray, items: list) -> np.ndarray:
     """
-    items: [(metin, (x, y), (B, G, R), boyut), ...]
-    Tüm metinleri tek seferde Türkçe karakter destekli çizer.
+    items: [(metin, (x, y), (B, G, R), boyut), ...]  veya  (..., boyut, kontur_px)
+    Tüm metinleri tek seferde Türkçe karakter destekli çizer. İsteğe bağlı
+    kontur (siyah dış çizgi), renkli uyarı yazılarını her arka planda okunur yapar.
     """
     if not items:
         return frame
     img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
     draw = ImageDraw.Draw(img)
-    for text, (x, y), (b, g, r), size in items:
-        draw.text((x, y), text, font=_font(size), fill=(r, g, b))
+    for text, (x, y), (b, g, r), size, *rest in items:
+        stroke = rest[0] if rest else 0
+        draw.text((x, y), text, font=_font(size), fill=(r, g, b),
+                  stroke_width=stroke, stroke_fill=(0, 0, 0))
     return cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
 
 
