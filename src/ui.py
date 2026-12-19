@@ -9,6 +9,10 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+# HUD renkleri (BGR) — tüm ekranlarda ortak
+WHITE, GREEN, YELLOW, RED, CYAN, GRAY = ((255, 255, 255), (80, 220, 80), (0, 220, 255),
+                                         (60, 60, 255), (255, 220, 0), (180, 180, 180))
+
 _FONT_CANDIDATES = ["arial.ttf", "Arial.ttf", "segoeui.ttf", "DejaVuSans.ttf",
                     "/System/Library/Fonts/Supplemental/Arial.ttf",
                     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]

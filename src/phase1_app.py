@@ -21,12 +21,9 @@ from .camera import CameraSession
 from .face_landmarks import FaceMeshDetector, draw_face_mesh
 from .geometry import draw_pose_axis, estimate_head_pose, mean_ear, mouth_aspect_ratio
 from .preprocessing import LightingEnhancer, simulate_night
-from .ui import draw_texts, panel, progress_bar
+from .ui import CYAN, GRAY, GREEN, RED, WHITE, YELLOW, draw_texts, panel, progress_bar
 
 PREP_SECONDS = 3.0
-
-WHITE, GREEN, YELLOW, RED, CYAN, GRAY = ((255, 255, 255), (80, 220, 80), (0, 220, 255),
-                                         (60, 60, 255), (255, 220, 0), (180, 180, 180))
 
 
 def run_phase1(driver_name: str, force_recalibrate: bool = False):
