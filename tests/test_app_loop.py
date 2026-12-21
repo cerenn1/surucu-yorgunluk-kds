@@ -135,6 +135,9 @@ class TestLiveLoop(unittest.TestCase):
             # 4) Mikro uyku olayı ve kırmızı uyarı
             self.assertEqual(card["metrics"]["microsleeps"], 1)
             self.assertGreaterEqual(card["metrics"]["red_alerts"], 1)
+            # 5) Yüzsüz süre ve FPS kaydı (sahte saat: 30 FPS)
+            self.assertGreater(card["metrics"]["face_lost_pct"], 10)
+            self.assertAlmostEqual(card["metrics"]["mean_fps"], 30, delta=3)
 
     def test_missing_profile_does_not_crash(self):
         with mock.patch.object(app, "load_profile", lambda name: None):

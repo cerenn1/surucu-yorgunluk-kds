@@ -90,6 +90,7 @@ def _run_system(driver_name, attention, alerts, log, pose_recal):
     state = att = decision = None
     last_face_t = time.monotonic()
     cam_lost_since, reopened = None, False
+    fps, last_frame_t = 0.0, None
 
     # Kayıt dosyası ilk açılır, son kapanır: kamera/model hatasında da düzgün kapanır
     with (logger or nullcontext()), FaceMeshDetector() as detector, CameraSession() as cam:
@@ -120,6 +121,10 @@ def _run_system(driver_name, attention, alerts, log, pose_recal):
 
             landmarks = detector.detect(frame)
             now = time.monotonic()
+            if last_frame_t is not None and now > last_frame_t:
+                inst = 1.0 / (now - last_frame_t)
+                fps = inst if fps == 0 else 0.9 * fps + 0.1 * inst
+            last_frame_t = now
             pose = None
             if landmarks is not None:
                 pose = estimate_head_pose(landmarks, w, h)
@@ -159,7 +164,7 @@ def _run_system(driver_name, attention, alerts, log, pose_recal):
                         decision = alert_mgr.update(now, state, att)
                     last_face_t = now
                     if logger:
-                        logger.log(now, state, att, decision, pose)
+                        logger.log(now, state, att, decision, pose, fps=fps)
                 else:
                     lost = now - last_face_t
                     if lost > FACE_LOST_RESET_SEC and state is not None:
@@ -171,7 +176,7 @@ def _run_system(driver_name, attention, alerts, log, pose_recal):
                     if alert_mgr:   # ≥ 3 sn yüz yoksa "Yüz algılanamıyor" uyarısı
                         decision = alert_mgr.update(now, None, None, face_lost_sec=lost)
                     if logger:
-                        logger.log(now, decision=decision, face=False)
+                        logger.log(now, decision=decision, face=False, fps=fps)
 
                 frame = render_risk_hud(frame, state, landmarks is not None, monitor)
                 if att_monitor:
@@ -180,6 +185,7 @@ def _run_system(driver_name, attention, alerts, log, pose_recal):
                     frame = render_alert_hud(frame, decision)
             frame = render_status_hints(frame, landmarks is not None, bright.label == "Karanlık",
                                         night_mode)
+            draw_texts(frame, [(f"FPS {fps:4.1f}", (20, 34), GREEN if fps >= 15 else YELLOW, 14)])
 
             key = cam.show(frame)
             if key in (ord("q"), ord("Q"), 27) or cam.window_closed():

@@ -22,6 +22,8 @@ def load_log(path) -> pd.DataFrame:
     for c in ("kapali_sn", "mikro_uyku_olay", "esneme_olay"):   # eski sürüm kayıtları
         if c not in df.columns:
             df[c] = 0
+    if "fps" not in df.columns:
+        df["fps"] = float("nan")
     for c in ("dikkat_tur", "uyari_seviye", "vardiya_onerisi", "yorgunluk_seviye"):
         df[c] = df[c].astype("object").fillna("").astype(str)
     return df
@@ -48,6 +50,8 @@ def scorecard(df: pd.DataFrame) -> dict:
         "microsleeps": int(df["mikro_uyku_olay"].sum()),
         "yawns": int(df["esneme_olay"].sum()),
         "shift_advised": bool((df["vardiya_onerisi"] != "").any()),
+        "face_lost_pct": round(100 * float(dt[df["yuz"] == 0].sum()) / total, 1),
+        "mean_fps": round(float(df["fps"].mean()), 1) if df["fps"].notna().any() else None,
     }
     penalties = {k: round(min(c * metrics[k], cap), 1) for k, (c, cap) in config.SCORE_PENALTY.items()}
     score = max(0.0, 100.0 - sum(penalties.values()))
@@ -82,6 +86,9 @@ def print_scorecard(card: dict, driver: str = "") -> None:
     print("-" * 52)
     print(f" En yüksek yorgunluk skoru  : {m['max_fatigue']}")
     print(f" Vardiya değişimi önerildi  : {'EVET' if m['shift_advised'] else 'hayır'}")
+    print(f" Yüz görülemeyen süre       : %{m['face_lost_pct']}")
+    if m["mean_fps"] is not None:
+        print(f" Ortalama FPS               : {m['mean_fps']}")
     print("=" * 52)
 
 
