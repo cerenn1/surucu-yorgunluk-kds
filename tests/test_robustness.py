@@ -70,5 +70,25 @@ class TestModel(unittest.TestCase):
             self.assertIn("bozuk", str(ctx.exception))
 
 
+class TestPhase1Errors(unittest.TestCase):
+    def test_camera_error_in_calibration_does_not_crash(self):
+        from src import phase1_app
+
+        def broken():
+            raise CameraError("Kamera açılamadı (index=0).")
+
+        class Dummy:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *e):
+                return False
+
+        with mock.patch.object(phase1_app, "CameraSession", broken), \
+                mock.patch.object(phase1_app, "FaceMeshDetector", Dummy), \
+                mock.patch.object(phase1_app, "load_profile", lambda name: None):
+            self.assertIsNone(phase1_app.run_phase1("Test"))
+
+
 if __name__ == "__main__":
     unittest.main()

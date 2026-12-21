@@ -17,8 +17,8 @@ import numpy as np
 
 from . import config
 from .calibration import BaselineCalibrator, DriverProfile, load_profile, save_profile
-from .camera import CameraSession
-from .face_landmarks import FaceMeshDetector, draw_face_mesh
+from .camera import CameraError, CameraSession
+from .face_landmarks import FaceMeshDetector, ModelError, draw_face_mesh
 from .geometry import draw_pose_axis, estimate_head_pose, mean_ear, mouth_aspect_ratio
 from .preprocessing import LightingEnhancer, simulate_night
 from .ui import CYAN, GRAY, GREEN, RED, WHITE, YELLOW, draw_texts, panel, progress_bar
@@ -30,7 +30,16 @@ def run_phase1(driver_name: str, force_recalibrate: bool = False):
     """
     Kalibrasyon + canlı önizlemeyi çalıştırır.
     Dönüş: DriverProfile (kalibrasyon yapılamadıysa ve kayıtlı profil yoksa None)
+    Kamera/model sorunu olursa çökmez: anlaşılır mesaj yazar, kayıtlı profili (varsa) döndürür.
     """
+    try:
+        return _run_phase1(driver_name, force_recalibrate)
+    except (CameraError, ModelError) as e:
+        print("\n" + "=" * 70 + f"\nHATA: {e}\n" + "=" * 70)
+        return load_profile(driver_name)
+
+
+def _run_phase1(driver_name, force_recalibrate):
     profile = None if force_recalibrate else load_profile(driver_name)
     if profile:
         print("Kayıtlı profil yüklendi:", profile.summary())
