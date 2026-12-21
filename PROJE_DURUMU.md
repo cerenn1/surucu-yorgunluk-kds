@@ -16,6 +16,7 @@
 | 4 | Sesli uyarılar (müziksiz) + Şoför Vardiya Değişimi Önerisi | ✅ Tamamlandı |
 | 5 | CSV loglama + Sürücü Güvenlik Karnesi (Jupyter) | ✅ Tamamlandı |
 | 6 | README.md + son kod temizliği | ✅ Tamamlandı |
+| 7 | Teslim öncesi iyileştirmeler (analiz → poz kalibrasyonu, mikro uyku/esneme, hata yönetimi, performans, PDF rapor, doğrulama) | ✅ Kod + testler tamam, kamerayla deneme ve doğrulama sayıları kullanıcıda |
 
 ## Faz 1 — Tamamlanan Altyapı
 
@@ -76,21 +77,44 @@
 - [x] `requirements.txt` gözden geçirildi (Python 3.13, paket açıklamaları, winsound notu)
 - [x] README.md: formüller, mimari, kurulum, kullanım, kısayollar, testler, gizlilik, sınırlamalar, kaynaklar
 
+## Faz 7 — Teslim Öncesi İyileştirmeler (22.12.2026, teslim: bugün gün sonu)
+
+Gerçek kayıt analizinden çıkan bulgular: (1) profildeki Yaw_base eskimiş → düz bakış "yana bakma" sayılıyordu,
+(2) ~9 FPS (HUD çizimi darboğaz), (3) esneme hiç ölçülmemiş ve sayılmıyordu, (4) mikro uyku PERCLOS ortalamasında eriyordu.
+
+- [x] **1. Oturum başı 3 sn poz kalibrasyonu** (`PoseRecalibrator`, S: atla, R: yeniden), güncel bazal profile kaydedilir
+- [x] **2. Mikro uyku** (≥ 1.5 sn → anında kırmızı, cooldown'a takılmaz) ve **histerezisli esneme** sayacı;
+      CSV kolonları, karne cezaları, grafik işaretleri, HUD sayaçları
+- [x] **3. Hata/uç durumlar:** `CameraError`/`ModelError` ile Türkçe çözüm önerili mesajlar (traceback yok),
+      kamera kopunca yeniden bağlanma, yüz ≥ 3 sn yoksa sarı uyarı + kayıt, karanlık ortam yönlendirmesi,
+      boş CSV temizliği, cp1254 konsolda çöken `⚠`/`→` karakterleri kaldırıldı
+- [x] **7. Performans:** harf önbellekli HUD metni (~63 → ~7 ms), tek `polylines` yüz ağı (~23 → ~3 ms),
+      ekranda ve CSV'de FPS
+- [x] **4. PDF Sürücü Güvenlik Raporu** (`src/pdf_report.py`, ek paket yok), oturum sonunda otomatik
+      (`config.PDF_AUTO_REPORT`), notebook bölüm 8
+- [x] **5. Doğrulama matrisi** `docs/DOGRULAMA.md` (12 senaryo, TP/FP/FN, duyarlılık, yanlış alarm/dk)
+- [x] **6. README** güncellendi (canlı akış, notebook bağlantısı, PDF, hata durumları, testler, doğrulama)
+- [x] Testler: 65 test (uçtan uca kamerasız döngü testi dahil), hepsi geçiyor
+- [ ] Kamerayla elle deneme: poz kalibrasyonu ekranı, mikro uyku, esneme, yüz kaybı, PDF raporu
+- [ ] `docs/DOGRULAMA.md` tablosunu gerçek sayılarla doldurma
+- [ ] (İsteğe bağlı, 8. madde) `G` tuşuyla gerçek durumu işaretleyip TP/FP/FN'yi otomatik hesaplama
+
 ## Şu An Neredeyiz?
 
-Faz 1–6 tamamlandı ve GitHub'a gönderildi. 32 birim testi geçiyor.
+Faz 1–6 ve teslim öncesi iyileştirmelerin 1–7. maddeleri tamamlandı ve GitHub'a gönderildi.
+Kamerayla deneme ve doğrulama sayılarını girmek kullanıcıda.
 
-## Sonraki Adım (isteğe bağlı geliştirmeler)
+## Sonraki Adım
 
-- Daha fazla sürücüyle eşik doğrulaması (yanlış alarm oranı ölçümü)
-- Kızılötesi (IR) kamera ile gece testi
-- Birden fazla oturumu karşılaştıran sürücü geçmişi raporu
-- Ekran görüntüleri / demo GIF'i README'ye ekleme
+1. Notebook'u baştan çalıştır (yeni modüller için 2. hücreden itibaren), bölüm 6'da poz kalibrasyonunu ve
+   mikro uyku / esneme / yüz kaybı senaryolarını dene, bölüm 8'de PDF'i aç.
+2. `docs/DOGRULAMA.md` senaryolarını koş ve tabloyu doldur. Eşik ayarı gerekirse yalnızca `src/config.py`.
+3. Vakit kalırsa: 8. madde (etiketleme tuşu) veya README'ye ekran görüntüsü / PDF örneği.
 
 ## Notlar
 
 - Testler: `surucu_yorgunluk_kds/` içinde `..\.venv\Scripts\python.exe -m unittest discover -s tests -v`
 - Git deposu `surucu_yorgunluk_kds/` klasöründedir (`.venv` bunun dışındadır).
-- Kişisel veriler (`data/driver_profiles.json`, `logs/*.csv`) ve model dosyası `.gitignore` ile dışarıda tutulur.
+- Kişisel veriler (`data/driver_profiles.json`, `logs/*.csv`, `logs/*.pdf`) ve model dosyası `.gitignore` ile dışarıda tutulur.
 - Notebook'ta modüller `%autoreload 2` ile yeniden yüklenir.
 - Commit mesajlarında AI/Co-Authored-By satırı kullanılmaz; yazar yalnızca cerenn1.
