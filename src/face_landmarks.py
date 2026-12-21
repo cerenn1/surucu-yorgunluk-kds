@@ -24,6 +24,7 @@ try:
                     vision.FaceLandmarksConnections.FACE_LANDMARKS_TESSELATION]
 except AttributeError:  # Çok eski MediaPipe sürümlerinde bulunmayabilir
     _TESSELATION = []
+_TESSELATION_IDX = np.array(_TESSELATION, dtype=np.int32).reshape(-1, 2)
 
 
 class ModelError(RuntimeError):
@@ -121,8 +122,9 @@ def draw_face_mesh(frame: np.ndarray, landmarks: np.ndarray,
     pts = landmarks[:, :2].astype(np.int32)
 
     if draw_tesselation and _TESSELATION:
-        for a, b in _TESSELATION:
-            cv2.line(frame, tuple(pts[a]), tuple(pts[b]), (90, 200, 90), 1, cv2.LINE_AA)
+        # ~2500 kenar tek polylines çağrısıyla ve kenar yumuşatmasız çizilir
+        # (tek tek cv2.line + LINE_AA ~23 ms sürüyordu, böylece ~3 ms)
+        cv2.polylines(frame, pts[_TESSELATION_IDX], False, (90, 200, 90), 1, cv2.LINE_8)
     else:
         for x, y in pts:
             cv2.circle(frame, (x, y), 1, (90, 200, 90), -1, cv2.LINE_AA)
