@@ -63,6 +63,8 @@ class SessionLogger:
     def close(self):
         if not self._f.closed:
             self._f.close()
+            if self.rows == 0:          # hiç ölçüm yoksa (kamera açılmadı vb.) boş dosya bırakma
+                self.path.unlink(missing_ok=True)
 
     def __enter__(self):
         return self
