@@ -136,8 +136,8 @@ def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
                     if logger:
                         logger.log(now, state, att, decision, pose)
                 elif now - last_face_t > FACE_LOST_RESET_SEC:
-                    # Sürüş süresi ve uyarı geçmişi (vardiya önerisi için) korunur
-                    monitor.reset()
+                    # Sürüş süresi, uyarı geçmişi ve olay sayaçları korunur
+                    monitor.reset(keep_counts=True)
                     if att_monitor:
                         att_monitor.reset()
                     state = att = decision = None
@@ -203,9 +203,11 @@ def render_risk_hud(frame, st, face_found, monitor):
             (f"{st.score:5.1f} / 100", (x0 + 10, 40), color, 32, 2),
             (f"Seviye: {LEVEL_LABELS[st.level]}", (x0 + 10, 82), color, 20, 2),
             (f"PERCLOS (60 sn): %{100 * st.perclos:4.1f}", (x0 + 10, 112), WHITE, 17),
-            (f"Gözler: {'KAPALI' if st.eye_closed else 'açık'}   EAR {st.ear:.3f}",
+            (f"MİKRO UYKU  {st.closed_sec:.1f} sn" if st.microsleep else
+             f"Gözler: {'KAPALI' if st.eye_closed else 'açık'}   EAR {st.ear:.3f}",
              (x0 + 10, 136), RED if st.eye_closed else WHITE, 17, 2 if st.eye_closed else 0),
-            (f"MAR {st.mar:.2f}   Pitch {st.pitch:+5.1f}°", (x0 + 10, 160), WHITE, 17),
+            (f"Esneme: {st.yawn_count}{' (esniyor)' if st.yawning else ''}   Mikro uyku: {st.microsleep_count}",
+             (x0 + 10, 160), YELLOW if st.yawning else WHITE, 17, 1 if st.yawning else 0),
         ]
         progress_bar(frame, x0 + 10, 190, 300, 18, st.score / 100.0, color=color)
         # Bileşen katkıları 2×2 ızgara (tek satırda üst üste biniyordu)
