@@ -2,7 +2,8 @@
 
 Web kamerasından gelen görüntüde sürücünün yüzünü izleyerek **yorgunluk** ve **dikkat dağınıklığını**
 gerçek zamanlı ölçen, kısa sesli uyarılar veren ve gerektiğinde **şoför vardiya değişimi** öneren bir
-karar destek sistemi. Oturum sonunda sürüş kaydından **100 üzerinden Sürücü Güvenlik Karnesi** üretir.
+karar destek sistemi. Oturum sonunda sürüş kaydından **100 üzerinden Sürücü Güvenlik Karnesi** ve tek tıkla
+**PDF Sürücü Güvenlik Raporu** üretir.
 
 Görüntü İşleme dersi projesidir. Model eğitilmez; MediaPipe'ın önceden eğitilmiş yüz modeli üzerine
 geometrik ölçümler ve kişiselleştirilmiş eşikler kurulur.
@@ -11,16 +12,22 @@ geometrik ölçümler ve kişiselleştirilmiş eşikler kurulur.
 
 - **Kişiselleştirme:** Her sürücünün kendi normal göz açıklığı ve baş duruşu 5 saniyede ölçülür. Tüm
   eşikler bu kişisel bazal değere göre çalışır. Böylece göz yapısı farklı sürücüler haksız yere uyarı almaz.
+- **Oturum başı poz kalibrasyonu:** Kamera ya da oturuş her sürüşte değişebildiği için baş pozu bazalı her
+  oturumun ilk 3 saniyesinde yeniden ölçülür.
+- **Olay tabanlı tespit:** Mikro uyku (≥ 1.5 sn göz kapalı) bekleme olmadan kırmızı alarm verir. Esnemeler sayılır.
 - **Gece sürüşü:** CLAHE ile karanlık kabinde göz/ağız bölgesinin kontrastı korunur.
 - **Müziksiz, otomotiv tipi uyarılar:** kısa bip/alarm ve tek cümlelik sesli mesaj.
-- **Kayıt ve rapor:** her oturum CSV'ye yazılır, Jupyter'de karne ve zaman grafikleri üretilir.
+- **Kayıt ve rapor:** her oturum CSV'ye yazılır. Oturum sonunda PDF rapor otomatik oluşur, Jupyter'de karne ve
+  zaman grafikleri incelenir.
+- **Dayanıklılık:** Kamera açılmazsa ya da koparsa, model inmezse veya yüz kaybolursa program çökmez, anlaşılır
+  Türkçe mesaj ve yönlendirme verir.
 
 ## Mimari
 
 ```
 Kamera ─► Ön İşleme ─► Yüz Ağı ─► Öznitelikler ─► Kişisel Bazal ─► Skorlar ─► Karar ─► Kayıt/Rapor
           CLAHE         MediaPipe   EAR · MAR        Kalibrasyon      Yorgunluk   Uyarı    CSV
-          (LAB-L)       478 nokta   Pitch · Yaw      (JSON profil)    Dikkat      Vardiya  Karne
+          (LAB-L)       478 nokta   Pitch · Yaw      (JSON profil)    Dikkat      Vardiya  Karne · PDF
 ```
 
 | Katman | Modül | Görev |
@@ -28,14 +35,31 @@ Kamera ─► Ön İşleme ─► Yüz Ağı ─► Öznitelikler ─► Kişise
 | Ön işleme | `src/preprocessing.py` | CLAHE (yalnızca LAB uzayının L kanalı), gece simülasyonu |
 | Yüz ağı | `src/face_landmarks.py` | MediaPipe Face Landmarker, 478 nokta, VIDEO modu |
 | Öznitelikler | `src/geometry.py` | EAR, MAR, solvePnP ile Pitch / Yaw / Roll |
-| Kalibrasyon | `src/calibration.py` | 5 sn medyan tabanlı bazal profil, `data/driver_profiles.json` |
-| Yorgunluk | `src/fatigue.py` | EMA filtresi, PERCLOS, 0–100 yorgunluk risk skoru |
+| Kalibrasyon | `src/calibration.py` | 5 sn medyan tabanlı bazal profil, oturum başı 3 sn poz kalibrasyonu, `data/driver_profiles.json` |
+| Yorgunluk | `src/fatigue.py` | EMA filtresi, PERCLOS, mikro uyku ve esneme olayları, 0–100 yorgunluk risk skoru |
 | Dikkat | `src/attention.py` | Yoldan göz ayırma, aşağı bakma, 0–100 dikkat skoru |
 | Karar | `src/alerts.py` | Sarı/kırmızı uyarılar, ses, vardiya değişimi önerisi |
 | Kayıt | `src/session_log.py` | `logs/surus_<sürücü>_<tarih>.csv` |
 | Rapor | `src/report.py` | Güvenlik karnesi ve zaman grafikleri |
-| Arayüz | `src/app.py`, `src/phase1_app.py`, `src/ui.py`, `src/camera.py` | Canlı HUD, kalibrasyon ekranı, kamera oturumu |
+| PDF rapor | `src/pdf_report.py` | 2 sayfalık PDF Sürücü Güvenlik Raporu (matplotlib `PdfPages`, ek paket yok) |
+| Canlı uygulama | `src/app.py` | `run_system()`: tüm katmanları birleştiren döngü, HUD panelleri, uç durum yönetimi |
+| Kalibrasyon uygulaması | `src/phase1_app.py` | `run_phase1()`: ilk 5 sn kişisel profil ölçümü |
+| Arayüz yardımcıları | `src/ui.py`, `src/camera.py` | Harf önbellekli hızlı Türkçe metin çizimi, güvenli kamera oturumu ve yeniden bağlanma |
 | Ayarlar | `src/config.py` | Tüm eşikler, ağırlıklar ve süreler tek dosyada |
+
+### Canlı akış (`src/app.py` → `run_system`)
+
+```
+Profil yükle ─► [3 sn poz kalibrasyonu] ─► İzleme döngüsü ──────────────────────────► Oturum sonu
+                  S: atla · R: yeniden       │ yüz var : skorlar → uyarı → CSV satırı      │ CSV kapanır
+                                             │ yüz yok : ≥ 3 sn → "Yüz algılanamıyor"      │ PDF rapor
+                                             │ kamera koptu : 3 sn sonra yeniden bağlan    │ (logs/)
+                                             └ HUD: risk · dikkat · uyarı bandı · FPS ─────┘
+```
+
+Notebook (`surucu_yorgunluk_sistemi.ipynb`) bu modüllerin ince bir sunum katmanıdır. Her bölüm `src/` içindeki tek
+bir fonksiyonu çağırır (`run_phase1`, `run_system`, `scorecard`, `plot_session`, `create_pdf_report`), algoritma kodu
+notebook'ta tekrarlanmaz. `%autoreload 2` sayesinde `src/` değişiklikleri çekirdeği yeniden başlatmadan yüklenir.
 
 ## Formüller
 
@@ -61,6 +85,11 @@ karşılıklarına eşlenir. Dönüş matrisi `cv2.RQDecomp3x3` ile Pitch (öne 
 Kalibrasyonda 5 saniye boyunca toplanan değerlerin **medyanı** alınır. Bu sırada yapılan bir göz kırpma ortalamayı düşürür, medyanı etkilemez.
 `EAR_base, MAR_base, Pitch_base, Yaw_base` sürücü adıyla JSON'a kaydedilir.
 
+**Oturum başı poz kalibrasyonu:** Göz yapısı değişmez ama kamera açısı ve oturuş değişir. Gerçek kayıtlarda profildeki
+Yaw_base +13.7° iken iki gün sonra düz bakan sürücünün Yaw değeri −8°…−16° ölçüldü. Fark 25°'lik eşiği aşıyordu, yani
+düz bakış "yana bakma" sayılıyordu. Bu yüzden her oturumun ilk 3 saniyesinde yalnızca Pitch/Yaw/Roll bazalı yeniden
+ölçülür (medyan). Baş ±6°'den fazla oynarsa ölçüm tekrarlanır.
+
 ### PERCLOS
 
 ```
@@ -73,6 +102,18 @@ PERCLOS = ───────────────────────�
 
 Hesap kare sayısıyla değil **süreyle ağırlıklıdır**, bu yüzden FPS dalgalansa da sonuç değişmez. İlk 15 sn'de PERCLOS etkisi
 kademeli artar, böylece başlangıçtaki tek bir göz kırpma sahte alarm üretmez. Gürültü için EMA kullanılır: `y_t = 0.4·x_t + 0.6·y_(t−1)`.
+
+### Mikro uyku ve esneme olayları
+
+PERCLOS 60 saniyelik bir ortalamadır. Tek bir 2 saniyelik göz kapanması bu ortalamada erir, oysa en tehlikeli andır.
+Bu yüzden iki olay ayrıca izlenir:
+
+| Olay | Koşul | Sonuç |
+|---|---|---|
+| **Mikro uyku** | Göz kesintisiz **≥ 1.5 sn** kapalı | Seviye anında Yüksek, bekleme ve tekrar sınırı olmadan kırmızı alarm |
+| **Esneme** | MAR ≥ 0.50, en az 1 sn (histerezis: MAR < 0.35 olunca biter) | Sayılır. Son 5 dk'da ≥ 3 esneme → seviye en az Orta |
+
+Konuşmada MAR genelde 0.1–0.3 aralığında ve kısa sürelidir, bu yüzden esneme sayılmaz. Her kesintisiz olay bir kez sayılır.
 
 ### Yorgunluk risk skoru (0–100)
 
@@ -110,9 +151,12 @@ Kısa ayna kontrolleri olay sayılmaz. Uzun bir bakış bir kez sayılır.
 | Sarı | Yorgunluk Orta, dikkat Orta veya dikkat olayı | tek kısa bip | "Lütfen yola odaklanın" |
 | Kırmızı | Yorgunluk Yüksek | 3'lü alarm | "Yorgunluk tespit edildi, mola verin" |
 | Kırmızı | Dikkat Yüksek | 3'lü alarm | "Tehlikeli dikkat dağınıklığı, yola odaklanın" |
+| Kırmızı (anında) | Mikro uyku | 3'lü alarm | "Yorgunluk tespit edildi, mola verin" |
+| Sarı | Yüz ≥ 3 sn görülemedi | tek kısa bip | "Yüz algılanamıyor, lütfen yola bakın" |
 
 Bir seviyenin uyarıya dönüşmesi için **1.5 sn** kesintisiz sürmesi gerekir, bu anlık titremeleri eler. Aynı seviyedeki uyarı
-sarıda 12 sn, kırmızıda 6 sn geçmeden tekrarlanmaz. Ses ayrı iş parçacığında çalar, kamera görüntüsü donmaz.
+sarıda 12 sn, kırmızıda 6 sn geçmeden tekrarlanmaz. Mikro uyku ve yüz kaybı kendi süre şartlarıyla doğrulandığı için bu
+beklemeye tabi değildir. Ses ayrı iş parçacığında çalar, kamera görüntüsü donmaz.
 
 **Şoför Vardiya Değişimi Önerisi**, şu koşullardan biri oluşunca verilir:
 kesintisiz sürüş **≥ 4.5 saat** (AB sürüş süresi sınırı) **veya** son 10 dk'da **≥ 3 kırmızı** **veya** **≥ 6 toplam** uyarı.
@@ -131,6 +175,8 @@ Karne = 100 − Σ min(katsayı × gösterge, üst sınır)
 | Kırmızı uyarı sayısı | 5 | 20 |
 | Sarı uyarı sayısı | 1.5 | 10 |
 | Dikkat dağınıklığı olayı | 2 | 15 |
+| Mikro uyku | 10 | 30 |
+| Esneme | 1 | 5 |
 
 Not: **A** ≥ 85 güvenli · **B** ≥ 70 dikkat · **C** ≥ 50 mola önerilir · **D** < 50 şoför değişimi önerilir.
 
@@ -162,8 +208,9 @@ jupyter notebook surucu_yorgunluk_sistemi.ipynb
 | 2 | CLAHE karşılaştırması: normal, gece ve gece + CLAHE görüntüleri histogramlarıyla |
 | 3–4 | Kişisel kalibrasyon ve kaydedilen profil |
 | 5 | Yalnızca yorgunluk skoru (Faz 2) |
-| 6 | **Tam sistem:** yorgunluk + dikkat + uyarılar + vardiya önerisi + CSV kaydı |
+| 6 | **Tam sistem:** poz kalibrasyonu + yorgunluk + dikkat + uyarılar + vardiya önerisi + CSV kaydı + otomatik PDF |
 | 7 | Sürücü Güvenlik Karnesi ve zaman grafikleri |
+| 8 | PDF Sürücü Güvenlik Raporu: istenen kayıttan yeniden üretir ve açar |
 
 ### Python
 
@@ -171,16 +218,39 @@ jupyter notebook surucu_yorgunluk_sistemi.ipynb
 from src.phase1_app import run_phase1
 from src.app import run_system
 from src.report import load_log, scorecard, print_scorecard, plot_session
+from src.pdf_report import create_pdf_report
 
 run_phase1("Ceren")                        # ilk kez: 5 sn kalibrasyon, profil kaydedilir
-run_system("Ceren")                        # canlı izleme (dikkat, uyarı ve CSV kaydı açık)
+run_system("Ceren")                        # canlı izleme; bitince CSV + PDF rapor logs/ altında
 
 df = load_log(run_system.last_log_path)
 print_scorecard(scorecard(df), "Ceren")
 plot_session(df)
+create_pdf_report(run_system.last_log_path, "Ceren")   # herhangi bir kayıttan PDF
 ```
 
-`run_system(name, attention=True, alerts=True, log=True)` ile modüller ayrı ayrı açılıp kapatılabilir.
+`run_system(name, attention=True, alerts=True, log=True, pose_recal=True)` ile modüller ayrı ayrı açılıp kapatılabilir.
+Otomatik PDF üretimi `config.PDF_AUTO_REPORT` ile kapatılabilir.
+
+### PDF Sürücü Güvenlik Raporu
+
+Oturum bitince `logs/surus_<sürücü>_<tarih>_rapor.pdf` oluşturulur:
+
+- **Sayfa 1:** sürücü, oturum zamanı ve süresi; 100 üzerinden puan ve not (A–D); olay özeti (mikro uyku, esneme,
+  dikkat dağınıklığı, kırmızı/sarı uyarı, yüz görülemeyen süre, ortalama FPS, vardiya önerisi); puan dökümü; öneriler.
+- **Sayfa 2:** zaman grafikleri: yorgunluk ve dikkat skorları ile uyarı anları, PERCLOS/EAR ile mikro uyku ve
+  esneme işaretleri, baş açıları ile dikkat olayları.
+
+### Hata ve uç durumlar
+
+| Durum | Sistem davranışı |
+|---|---|
+| Kamera açılamıyor | Çökmez. Olası nedenler ve çözümler listelenir (başka uygulama, Windows izni, `CAMERA_INDEX`) |
+| Kamera sürüş sırasında koptu | 3 sn sonra bir kez yeniden bağlanmayı dener, olmazsa oturumu kayıtları koruyarak kapatır |
+| Model indirilemedi / bozuk | Elle indirme adresi ve dosya yolu gösterilir. Yarım inen dosya modeli bozmaz |
+| Yüz algılanamıyor | Ekranda uyarı. 3 sn'yi geçerse sesli sarı uyarı ve kayıt. Ortam karanlıksa "kabin ışığını açın" yönlendirmesi |
+| Kayıtlı profil yok | `run_phase1` ile kalibrasyon yapılması istenir |
+| Hiç ölçüm yapılmadı | Boş CSV dosyası bırakılmaz |
 
 ### Klavye kısayolları (kamera penceresinde)
 
@@ -190,17 +260,31 @@ plot_session(df)
 | N | Gece simülasyonu (parlaklık %30) |
 | C | CLAHE aç/kapat |
 | M | Yüz ağını göster/gizle |
-| R | Yeniden kalibre et (kalibrasyon ekranında), skorları sıfırla (izleme ekranında) |
+| R | Kalibrasyon ekranında yeniden kalibre eder. İzleme ekranında poz kalibrasyonunu tekrarlar ve skorları sıfırlar |
+| S | Oturum başı poz kalibrasyonunu atlar (kayıtlı bazal kullanılır) |
 
 ## Testler
 
-Kamera gerektirmeyen 32 birim testi vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
-uyanık sürücü, göz kırpma, uzun göz kapama, esneme ve baş düşmesi, ayna kontrolü, uzun yana veya aşağı bakış,
-uyarı bekleme süreleri, vardiya önerisi, CSV yazımı ve karne.
+Kamera gerektirmeyen **65 test** vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
+
+- **Algoritma:** uyanık sürücü, göz kırpma, mikro uyku, esneme ve konuşma, baş düşmesi, ayna kontrolü, uzun yana
+  veya aşağı bakış, kişiselleştirme, poz kalibrasyonu.
+- **Karar ve kayıt:** uyarı bekleme ve tekrar süreleri, yüz kaybı uyarısı, vardiya önerisi, CSV yazımı, karne,
+  eski kayıtlarla uyumluluk, PDF rapor.
+- **Dayanıklılık:** kamera açılamaması, model indirilememesi veya bozuk olması, eksik profil.
+- **Uçtan uca:** canlı döngü sahte kamera ve sahte saatle çalıştırılır. Poz kalibrasyonu, yüz kaybı, mikro uyku,
+  kamera kopması ve yeniden bağlanma ile otomatik PDF bu test içinde doğrulanır.
 
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+## Doğrulama
+
+Gerçek kamera ve kişiyle doğruluk ölçümü için 12 senaryoluk protokol ve sonuç matrisi
+[docs/DOGRULAMA.md](docs/DOGRULAMA.md) dosyasındadır. Senaryolar: normal sürüş, göz kırpma, mikro uyku, göz kısma,
+esneme, konuşma, yana ve aşağı bakma, gözlük, düşük ışık, yüz kaybı, kamera kopması. Her senaryo için TP/FP/FN,
+duyarlılık, kesinlik, yanlış alarm/dk ve gecikme hesaplanır.
 
 ## Proje Yapısı
 
@@ -217,13 +301,15 @@ surucu-yorgunluk-kds/
 │   ├── alerts.py           # uyarılar + vardiya önerisi
 │   ├── session_log.py      # CSV kaydı
 │   ├── report.py           # güvenlik karnesi + grafikler
+│   ├── pdf_report.py       # PDF Sürücü Güvenlik Raporu
 │   ├── app.py              # tam sistem canlı uygulama (run_system)
 │   ├── phase1_app.py       # kalibrasyon uygulaması (run_phase1)
 │   ├── camera.py, ui.py    # kamera oturumu, HUD
 │   └── phase2_app.py       # geriye uyumluluk
-├── tests/                  # birim testleri
+├── tests/                  # birim, dayanıklılık ve uçtan uca testler
+├── docs/DOGRULAMA.md       # doğrulama protokolü ve sonuç matrisi
 ├── data/                   # driver_profiles.json (git dışı)
-├── logs/                   # sürüş kayıtları (git dışı)
+├── logs/                   # sürüş kayıtları ve PDF raporlar (git dışı)
 ├── models/                 # face_landmarker.task (otomatik indirilir)
 └── surucu_yorgunluk_sistemi.ipynb
 ```
@@ -235,10 +321,17 @@ Görüntü kaydedilmez. Yalnızca sayısal ölçümler CSV'ye yazılır. Sürüc
 
 ## Sınırlamalar
 
-- Kamera kalibre edilmemiştir. Odak uzaklığı görüntü genişliğine eşit varsayılır, bu yüzden açılar yaklaşıktır. Kararlar mutlak açılara değil kişisel bazalden sapmaya dayanır.
+- Kamera kalibre edilmemiştir. Odak uzaklığı görüntü genişliğine eşit varsayılır ve genel bir 3B yüz modeli kullanılır, bu yüzden açılar yaklaşıktır. Kararlar mutlak açılara değil, her oturum başında tazelenen kişisel bazalden sapmaya dayanır.
 - Güneş gözlüğü veya güçlü yan ışık göz noktalarının doğruluğunu düşürebilir.
 - Eşikler literatür değerleri ve sınırlı sayıda kişiyle yapılan denemelerle seçilmiştir. Gerçek kullanımdan önce daha geniş bir sürücü grubuyla doğrulanmaları gerekir.
 - Sistem bir **karar destek** aracıdır, sürücünün ve işletmenin sorumluluğunu ortadan kaldırmaz.
+
+## Gelecek Çalışmalar
+
+- Kafa pozunu genel 3B model + `solvePnP` yerine MediaPipe'ın yüz dönüşüm matrisinden almak (daha kararlı Roll/Yaw).
+- Göz kırpma hızı ve kırpma süresi gibi ek özellikler, hazır veri setleriyle (NTHU-DDD, DROZY) eğitilmiş bir sınıflandırıcı.
+- Kızılötesi (IR) kamerayla gece testi ve güneş gözlüğü desteği.
+- Test sırasında tuşla gerçek durumu işaretleyip TP/FP/FN'nin otomatik hesaplanması.
 
 ## Kaynaklar
 
