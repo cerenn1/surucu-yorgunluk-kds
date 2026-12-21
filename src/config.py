@@ -46,6 +46,12 @@ BRIGHTNESS_BRIGHT = 190
 CALIBRATION_SECONDS = 5.0
 CALIBRATION_MIN_FRAMES = 30     # 5 sn'de en az bu kadar geçerli yüz karesi olmalı
 
+# Oturum başı hızlı poz kalibrasyonu: kamera/oturuş her sürüşte değişebildiği için
+# Pitch/Yaw/Roll bazalı her oturumda yeniden ölçülür (EAR/MAR bazalı korunur).
+POSE_RECAL_SEC = 3.0
+POSE_RECAL_MIN_FRAMES = 10      # 3 sn'de en az bu kadar yüz karesi
+POSE_RECAL_MAX_STD_DEG = 6.0    # Ölçüm sırasında baş bundan fazla oynarsa ölçüm tekrarlanır
+
 # ---------------------------------------------------------------
 # MediaPipe Face Landmarker (478 nokta) — landmark indeksleri
 # Sıralama EAR formülündeki p1..p6 sırasıdır:

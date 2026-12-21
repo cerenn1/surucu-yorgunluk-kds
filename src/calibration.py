@@ -14,7 +14,7 @@ bir göz kırpma ya da konuşma ortalamayı aşağı çeker, medyanı etkilemez.
 """
 import json
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 
 import numpy as np
@@ -33,6 +33,7 @@ class DriverProfile:
     ear_std: float = 0.0
     sample_count: int = 0
     calibrated_at: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
+    pose_calibrated_at: str = ""    # Son oturum başı poz kalibrasyonu (boşsa hiç yapılmadı)
 
     def summary(self) -> str:
         return (f"Sürücü: {self.driver_name} | EAR_base={self.ear_base:.3f} "
@@ -91,6 +92,61 @@ class BaselineCalibrator:
             ear_std=float(np.std(self.samples["ear"])),
             sample_count=self.n,
         )
+
+
+class PoseRecalibrator:
+    """
+    Oturum başı hızlı poz kalibrasyonu (varsayılan 3 sn).
+
+    Neden? Gerçek kayıtlarda profildeki Yaw_base +13.7° iken, iki gün sonra düz bakan
+    sürücünün Yaw değeri −8°…−16° ölçüldü: kamera ya da oturuş değişince bazal açı eskir
+    ve sistem düz bakışı "yana bakma" sanar. Göz yapısı (EAR) değişmez ama baş pozu
+    her sürüşte değişebilir; bu yüzden yalnızca Pitch/Yaw/Roll yeniden ölçülür.
+
+    Zaman (t) dışarıdan verilir → kamerasız test edilebilir.
+    """
+
+    def __init__(self, duration: float = config.POSE_RECAL_SEC):
+        self.duration = duration
+        self.start(None)
+
+    def start(self, t):
+        self._t0 = t
+        self.samples = {"pitch": [], "yaw": [], "roll": []}
+        self.failure = None          # Son başarısız denemenin nedeni (ekranda gösterilir)
+
+    @property
+    def n(self) -> int:
+        return len(self.samples["yaw"])
+
+    def add(self, t: float, pitch: float, yaw: float, roll: float):
+        if self._t0 is None:
+            self._t0 = t
+        if not self.done(t):
+            for k, v in zip(self.samples, (pitch, yaw, roll)):
+                self.samples[k].append(v)
+
+    def progress(self, t: float) -> float:
+        return 0.0 if self._t0 is None else min((t - self._t0) / self.duration, 1.0)
+
+    def done(self, t: float) -> bool:
+        return self._t0 is not None and t - self._t0 >= self.duration
+
+    def apply(self, profile: DriverProfile):
+        """
+        Başarılıysa poz bazalı güncellenmiş YENİ profili, değilse None döndürür
+        (neden self.failure'da). Çağıran None alırsa start() ile yeniden dener.
+        """
+        if self.n < config.POSE_RECAL_MIN_FRAMES:
+            self.failure = f"Yüz yeterince görülemedi ({self.n} kare)"
+            return None
+        spread = max(float(np.std(self.samples[k])) for k in ("pitch", "yaw"))
+        if spread > config.POSE_RECAL_MAX_STD_DEG:
+            self.failure = f"Baş hareket etti (±{spread:.1f}°), sabit durun"
+            return None
+        med = {k: float(np.median(v)) for k, v in self.samples.items()}
+        return replace(profile, pitch_base=med["pitch"], yaw_base=med["yaw"], roll_base=med["roll"],
+                       pose_calibrated_at=datetime.now().isoformat(timespec="seconds"))
 
 
 # ---------------------------------------------------------------
