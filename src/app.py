@@ -20,8 +20,8 @@ from . import config
 from .alerts import RED as ALERT_RED, YELLOW as ALERT_YELLOW, AlertManager
 from .attention import KIND_LABELS, AttentionMonitor
 from .calibration import PoseRecalibrator, load_profile, save_profile
-from .camera import CameraSession
-from .face_landmarks import FaceMeshDetector, draw_face_mesh
+from .camera import CameraError, CameraSession
+from .face_landmarks import FaceMeshDetector, ModelError, draw_face_mesh
 from .fatigue import LEVEL_LABELS, FatigueMonitor
 from .geometry import draw_pose_axis, estimate_head_pose, mean_ear, mouth_aspect_ratio
 from .preprocessing import LightingEnhancer, simulate_night
@@ -33,6 +33,11 @@ PANEL_ALPHA = 0.78          # Sağ panellerin koyuluğu (açık arka planda okun
 FACE_LOST_RESET_SEC = 5.0   # Yüz bu kadar süre kayıpsa PERCLOS penceresi sıfırlanır
 
 
+def show_error(e: Exception) -> None:
+    """Kullanıcıya traceback yerine anlaşılır, çözüm önerili hata mesajı."""
+    print("\n" + "=" * 70 + f"\nHATA: {e}\n" + "=" * 70)
+
+
 def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
                log: bool = True, pose_recal: bool = True):
     """
@@ -41,12 +46,23 @@ def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
       alerts     : Faz 4 sesli/ekran uyarıları ve vardiya önerisi (dikkat modülünü de açar)
       log        : Faz 5 CSV kaydı (yol: run_system.last_log_path)
       pose_recal : Oturum başında 3 sn poz kalibrasyonu (Pitch/Yaw bazalını tazeler)
-    Oturum sonunda son FatigueState'i döndürür.
+    Oturum sonunda son FatigueState'i döndürür. Kamera/model/profil sorunu olursa çökmez:
+    anlaşılır bir mesaj yazar ve None döndürür.
     """
+    run_system.last_log_path = None
+    try:
+        return _run_system(driver_name, attention, alerts, log, pose_recal)
+    except (CameraError, ModelError) as e:
+        show_error(e)
+        return None
+
+
+def _run_system(driver_name, attention, alerts, log, pose_recal):
     profile = load_profile(driver_name)
     if profile is None:
-        raise RuntimeError(f"'{driver_name}' için kayıtlı profil yok. Önce run_phase1() ile kalibre edin.")
-    print("Profil yüklendi →", profile.summary())
+        show_error(f"'{driver_name}' için kayıtlı profil yok. Önce run_phase1(\"{driver_name}\") ile kalibre edin.")
+        return None
+    print("Profil yüklendi:", profile.summary())
 
     attention = attention or alerts
     alert_mgr = AlertManager() if alerts else None
@@ -72,23 +88,34 @@ def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
     enhancer = LightingEnhancer()
     night_mode, show_mesh = False, True
     state = att = decision = None
-    last_face_t, fail_count = time.monotonic(), 0
+    last_face_t = time.monotonic()
+    cam_lost_since, reopened = None, False
 
     # Kayıt dosyası ilk açılır, son kapanır: kamera/model hatasında da düzgün kapanır
     with (logger or nullcontext()), FaceMeshDetector() as detector, CameraSession() as cam:
         while True:
             ok, frame = cam.read()
-            if not ok:
-                fail_count += 1
-                if fail_count > 30:
-                    print("Kameradan görüntü alınamıyor, döngü sonlandırıldı.")
+            if not ok or frame is None:
+                # Kamera koptu (USB çıktı, başka uygulama aldı): bir kez yeniden bağlan, olmazsa
+                # oturumu kayıtları koruyarak düzgünce bitir. Pencere donmasın diye waitKey.
+                cam_lost_since = cam_lost_since or time.monotonic()
+                if time.monotonic() - cam_lost_since > config.CAMERA_LOST_SEC:
+                    if not reopened:
+                        print("Kameradan görüntü gelmiyor, yeniden bağlanılıyor...")
+                        reopened = True
+                        if cam.reopen():
+                            print("Kamera yeniden bağlandı.")
+                            cam_lost_since = None
+                            continue
+                    print("Kameradan görüntü alınamıyor; oturum kaydedilip kapatılıyor.")
                     break
+                cv2.waitKey(30)
                 continue
-            fail_count = 0
+            cam_lost_since, reopened = None, False
 
             if night_mode:
                 frame = simulate_night(frame)
-            frame, _ = enhancer.apply(frame)
+            frame, bright = enhancer.apply(frame)
             h, w = frame.shape[:2]
 
             landmarks = detector.detect(frame)
@@ -113,8 +140,8 @@ def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
                         recal.start(now)
                         recal.failure = failure
                     else:
-                        print(f"Poz bazalı güncellendi: Pitch {profile.pitch_base:+.1f}° → "
-                              f"{updated.pitch_base:+.1f}°, Yaw {profile.yaw_base:+.1f}° → {updated.yaw_base:+.1f}°")
+                        print(f"Poz bazalı güncellendi: Pitch {profile.pitch_base:+.1f}° -> "
+                              f"{updated.pitch_base:+.1f}°, Yaw {profile.yaw_base:+.1f}° -> {updated.yaw_base:+.1f}°")
                         profile = updated
                         save_profile(profile)
                         start_monitoring(profile)
@@ -123,7 +150,6 @@ def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
 
             # ---- Aşama 2: izleme ----
             else:
-                measured = False
                 if pose is not None:
                     state = monitor.update(now, mean_ear(landmarks),
                                            mouth_aspect_ratio(landmarks), pose.pitch)
@@ -132,23 +158,28 @@ def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
                     if alert_mgr:
                         decision = alert_mgr.update(now, state, att)
                     last_face_t = now
-                    measured = True
                     if logger:
                         logger.log(now, state, att, decision, pose)
-                elif now - last_face_t > FACE_LOST_RESET_SEC:
-                    # Sürüş süresi, uyarı geçmişi ve olay sayaçları korunur
-                    monitor.reset(keep_counts=True)
-                    if att_monitor:
-                        att_monitor.reset()
-                    state = att = decision = None
-                if logger and not measured:
-                    logger.log(now, face=False)
+                else:
+                    lost = now - last_face_t
+                    if lost > FACE_LOST_RESET_SEC and state is not None:
+                        # Sürüş süresi, uyarı geçmişi ve olay sayaçları korunur
+                        monitor.reset(keep_counts=True)
+                        if att_monitor:
+                            att_monitor.reset()
+                        state = att = None
+                    if alert_mgr:   # ≥ 3 sn yüz yoksa "Yüz algılanamıyor" uyarısı
+                        decision = alert_mgr.update(now, None, None, face_lost_sec=lost)
+                    if logger:
+                        logger.log(now, decision=decision, face=False)
 
                 frame = render_risk_hud(frame, state, landmarks is not None, monitor)
                 if att_monitor:
                     frame = render_attention_hud(frame, att)
                 if decision:
                     frame = render_alert_hud(frame, decision)
+            frame = render_status_hints(frame, landmarks is not None, bright.label == "Karanlık",
+                                        night_mode)
 
             key = cam.show(frame)
             if key in (ord("q"), ord("Q"), 27) or cam.window_closed():
@@ -170,6 +201,7 @@ def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
                 state = att = decision = None
                 recal.start(now)
                 phase = "POZ"
+    run_system.last_log_path = logger.path if logger and logger.rows else None
     return state
 
 
@@ -183,8 +215,20 @@ def render_pose_recal_hud(frame, recal, now, face_found):
              (f"{recal.n} kare   ·   S: atla", (w // 2 - 240, h // 2 + 56), GRAY, 15)]
     if recal.failure:
         texts.append((f"Tekrar: {recal.failure}", (w // 2 - 240, h // 2 + 4), YELLOW, 16, 1))
-    if not face_found:
-        texts.append(("YÜZ ALGILANAMADI — kameraya bakın", (w // 2 - 190, h - 60), RED, 24, 2))
+    return draw_texts(frame, texts)
+
+
+def render_status_hints(frame, face_found, dark, night_mode):
+    """Yüz yoksa nedenine göre yönlendirme (karanlık ortam / kameraya bakma)."""
+    if face_found:
+        return frame
+    h, w = frame.shape[:2]
+    texts = [("YÜZ ALGILANAMADI — kameraya bakın", (w // 2 - 190, h - 60), RED, 24, 2)]
+    if dark:
+        hint = ("Gece simülasyonu açık (N ile kapatın)" if night_mode
+                else "Ortam çok karanlık: kabin ışığını açın veya yüzünüzü aydınlatın")
+        panel(frame, w // 2 - 300, h - 30, w // 2 + 300, h - 4, alpha=0.75)
+        texts.append((hint, (w // 2 - 290, h - 28), YELLOW, 17))
     return draw_texts(frame, texts)
 
 
@@ -219,8 +263,6 @@ def render_risk_hud(frame, st, face_found, monitor):
             panel(frame, 12, h - 66, 250, h - 38, alpha=0.75)
             texts.append((f"PERCLOS ısınıyor: {monitor.perclos.coverage:.0f}/{config.PERCLOS_WARMUP_SEC:.0f} sn",
                           (20, h - 62), YELLOW, 16))
-    if not face_found:
-        texts.append(("YÜZ ALGILANAMADI — kameraya bakın", (w // 2 - 190, h - 60), RED, 24))
     texts.append(("Q: Çıkış  N: Gece  C: CLAHE  M: Ağ  R: Poz kalibrasyonu", (20, 16), GRAY, 14))
     return draw_texts(frame, texts)
 

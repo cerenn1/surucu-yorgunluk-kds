@@ -33,7 +33,7 @@ def run_phase1(driver_name: str, force_recalibrate: bool = False):
     """
     profile = None if force_recalibrate else load_profile(driver_name)
     if profile:
-        print("Kayıtlı profil yüklendi →", profile.summary())
+        print("Kayıtlı profil yüklendi:", profile.summary())
         state = "IZLEME"
     else:
         print(f"'{driver_name}' için yeni kalibrasyon yapılacak.")
@@ -88,7 +88,7 @@ def run_phase1(driver_name: str, force_recalibrate: bool = False):
                     try:
                         profile = calibrator.build_profile()
                         save_profile(profile)
-                        print("Kalibrasyon tamamlandı ve kaydedildi →", profile.summary())
+                        print("Kalibrasyon tamamlandı ve kaydedildi:", profile.summary())
                         state = "IZLEME"
                     except RuntimeError as e:
                         print(e)
