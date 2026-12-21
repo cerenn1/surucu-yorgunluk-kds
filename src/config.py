@@ -151,6 +151,7 @@ ALERT_MSG_SHIFT = "Şoför değişimi önerilir"
 # FAZ 5 — Sürüş kaydı (CSV) ve Sürücü Güvenlik Karnesi
 # ---------------------------------------------------------------
 LOG_INTERVAL_SEC = 0.5           # Normal satır aralığı; uyarı/olay anları her zaman yazılır
+PDF_AUTO_REPORT = True           # Oturum bitince logs/ altına PDF Sürücü Güvenlik Raporu üret
 # Karne cezaları (100'den düşülür, her biri üst sınırlı)
 SCORE_PENALTY = {
     "mean_fatigue":   (0.5, 30),  # ortalama yorgunluk skoru × 0.5, en fazla 30 puan

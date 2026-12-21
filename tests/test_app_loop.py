@@ -12,7 +12,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import matplotlib
 import numpy as np
+
+matplotlib.use("Agg")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -138,6 +141,9 @@ class TestLiveLoop(unittest.TestCase):
             # 5) Yüzsüz süre ve FPS kaydı (sahte saat: 30 FPS)
             self.assertGreater(card["metrics"]["face_lost_pct"], 10)
             self.assertAlmostEqual(card["metrics"]["mean_fps"], 30, delta=3)
+            # 6) Oturum sonunda PDF rapor otomatik üretildi
+            pdf = app.run_system.last_pdf_path
+            self.assertTrue(pdf and pdf.exists() and pdf.read_bytes().startswith(b"%PDF"))
 
     def test_missing_profile_does_not_crash(self):
         with mock.patch.object(app, "load_profile", lambda name: None):

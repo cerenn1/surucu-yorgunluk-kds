@@ -24,6 +24,7 @@ from .camera import CameraError, CameraSession
 from .face_landmarks import FaceMeshDetector, ModelError, draw_face_mesh
 from .fatigue import LEVEL_LABELS, FatigueMonitor
 from .geometry import draw_pose_axis, estimate_head_pose, mean_ear, mouth_aspect_ratio
+from .pdf_report import create_pdf_report
 from .preprocessing import LightingEnhancer, simulate_night
 from .session_log import SessionLogger
 from .ui import CYAN, GRAY, GREEN, RED, WHITE, YELLOW, draw_texts, panel, progress_bar
@@ -44,17 +45,25 @@ def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
     Canlı izlemeyi çalıştırır. Modüller ayrı ayrı açılıp kapatılabilir:
       attention  : Faz 3 dikkat dağınıklığı paneli
       alerts     : Faz 4 sesli/ekran uyarıları ve vardiya önerisi (dikkat modülünü de açar)
-      log        : Faz 5 CSV kaydı (yol: run_system.last_log_path)
+      log        : Faz 5 CSV kaydı (yol: run_system.last_log_path); config.PDF_AUTO_REPORT açıksa
+                   oturum sonunda PDF Sürücü Güvenlik Raporu da üretilir (run_system.last_pdf_path)
       pose_recal : Oturum başında 3 sn poz kalibrasyonu (Pitch/Yaw bazalını tazeler)
     Oturum sonunda son FatigueState'i döndürür. Kamera/model/profil sorunu olursa çökmez:
     anlaşılır bir mesaj yazar ve None döndürür.
     """
-    run_system.last_log_path = None
+    run_system.last_log_path = run_system.last_pdf_path = None
     try:
-        return _run_system(driver_name, attention, alerts, log, pose_recal)
+        state = _run_system(driver_name, attention, alerts, log, pose_recal)
     except (CameraError, ModelError) as e:
         show_error(e)
         return None
+    if run_system.last_log_path and config.PDF_AUTO_REPORT:
+        try:
+            run_system.last_pdf_path = create_pdf_report(run_system.last_log_path, driver_name)
+            print("PDF Sürücü Güvenlik Raporu:", run_system.last_pdf_path)
+        except Exception as e:      # rapor hatası oturum kaydını asla bozmamalı
+            show_error(f"PDF raporu oluşturulamadı ({e}). CSV kaydı korunuyor: {run_system.last_log_path}")
+    return state
 
 
 def _run_system(driver_name, attention, alerts, log, pose_recal):
