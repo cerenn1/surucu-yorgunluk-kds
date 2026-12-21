@@ -99,6 +99,14 @@ RISK_WEIGHTS = {"perclos": 0.45, "ear": 0.20, "mar": 0.15, "pitch": 0.20}
 RISK_YELLOW = 35.0
 RISK_RED = 65.0
 
+# Olay tabanlı yorgunluk göstergeleri (skor ortalamasında erimesinler diye ayrı izlenir)
+MICROSLEEP_SEC = 1.5             # Göz bu kadar kesintisiz kapalı → MİKRO UYKU: seviye anında Yüksek
+YAWN_MAR = 0.50                  # MAR bu değeri aşınca esneme adayı (konuşma ~0.1-0.3)
+YAWN_RELEASE_RATIO = 0.7         # Histerezis: MAR < 0.7·YAWN_MAR olunca esneme biter
+YAWN_MIN_SEC = 1.0               # Ağız en az bu kadar açık kalmalı (konuşma/gülmeyi eler)
+YAWN_WINDOW_SEC = 300.0          # Son 5 dk'daki esnemeler sayılır
+YAWN_WARN_COUNT = 3              # 5 dk'da bu kadar esneme → seviye en az Orta
+
 # ---------------------------------------------------------------
 # FAZ 3 — Dikkat dağınıklığı (Yaw / Pitch, kişisel bazale göre)
 # ---------------------------------------------------------------

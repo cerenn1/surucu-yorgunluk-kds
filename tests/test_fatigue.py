@@ -89,5 +89,67 @@ class TestRisk(unittest.TestCase):
                            run(FatigueMonitor(narrow), 30, ear=0.22).score + 15)
 
 
+class TestEvents(unittest.TestCase):
+    """Mikro uyku ve esneme olayları (gerçek kayıtlarda esneme hiç ölçülmemişti)."""
+
+    def _stream(self, m, seconds, ear=0.30, mar=0.05, t0=0.0):
+        st, ms, yw = None, 0, 0
+        for i in range(int(seconds * FPS) + 1):
+            st = m.update(t0 + i / FPS, ear, mar, 0.0)
+            ms += st.new_microsleep
+            yw += st.new_yawn
+        return st, ms, yw
+
+    def test_microsleep_is_immediately_high(self):
+        m = FatigueMonitor(PROFILE)
+        self._stream(m, 30)                                  # uyanık, PERCLOS ısınmış
+        st, ms, _ = self._stream(m, 2.0, ear=0.05, t0=30.0)  # 2 sn göz kapalı
+        self.assertEqual(ms, 1)
+        self.assertTrue(st.microsleep)
+        self.assertEqual(st.level, "YUKSEK")                 # PERCLOS hâlâ düşükken bile
+
+    def test_normal_blink_is_not_microsleep(self):
+        m = FatigueMonitor(PROFILE)
+        self._stream(m, 10)
+        st, ms, _ = self._stream(m, 0.3, ear=0.05, t0=10.0)
+        self.assertEqual(ms, 0)
+        self.assertFalse(st.microsleep)
+
+    def test_yawn_counted_once_per_yawn(self):
+        m = FatigueMonitor(PROFILE)
+        self._stream(m, 5)
+        st, _, yw = self._stream(m, 3.0, mar=0.80, t0=5.0)
+        self.assertEqual(yw, 1)
+        self.assertEqual(st.yawn_count, 1)
+
+    def test_talking_is_not_yawn(self):
+        m = FatigueMonitor(PROFILE)
+        t, total = 0.0, 0
+        for _ in range(20):                                  # 0.3 sn açık / 0.3 sn kapalı konuşma
+            _, _, a = self._stream(m, 0.3, mar=0.35, t0=t)
+            _, _, b = self._stream(m, 0.3, mar=0.05, t0=t + 0.31)
+            total += a + b
+            t += 0.62
+        self.assertEqual(total, 0)
+
+    def test_repeated_yawns_raise_level(self):
+        m = FatigueMonitor(PROFILE)
+        t = 0.0
+        for _ in range(config.YAWN_WARN_COUNT):
+            self._stream(m, 2.0, mar=0.80, t0=t)
+            st, _, _ = self._stream(m, 10.0, t0=t + 2.1)
+            t += 12.2
+        self.assertEqual(st.recent_yawns, config.YAWN_WARN_COUNT)
+        self.assertIn(st.level, ("ORTA", "YUKSEK"))
+
+    def test_reset_keep_counts(self):
+        m = FatigueMonitor(PROFILE)
+        self._stream(m, 3.0, mar=0.80)
+        m.reset(keep_counts=True)
+        self.assertEqual(m.yawn.count, 1)
+        m.reset()
+        self.assertEqual(m.yawn.count, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
