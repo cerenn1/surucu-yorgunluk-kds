@@ -14,6 +14,7 @@ models/*.task
 # Kişisel sürücü profilleri ve sürüş kayıtları (kişisel veri)
 data/driver_profiles.json
 logs/*.csv
+logs/*.pdf
 
 # Klasörlerin repoda kalması için
 !data/.gitkeep

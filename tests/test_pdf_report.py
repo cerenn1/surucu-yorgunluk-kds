@@ -1,0 +1,66 @@
+"""PDF Sürücü Güvenlik Raporu testleri.  python -m unittest discover -s tests -v"""
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from src.pdf_report import create_pdf_report, driver_from_filename, recommendation  # noqa: E402
+from src.report import load_log, scorecard  # noqa: E402
+from test_session_log import simulate  # noqa: E402
+
+
+def page_count(pdf: Path) -> int:
+    return len(re.findall(rb"/Type\s*/Page[^s]", pdf.read_bytes()))
+
+
+class TestPdfReport(unittest.TestCase):
+    def test_creates_two_page_pdf_next_to_csv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            csv = simulate(tmp, [(20, 0.30, 0.0), (2.5, 0.05, 0.0), (5, 0.30, 0.0), (3, 0.30, 0.0, 0.8)])
+            pdf = create_pdf_report(csv)
+            self.assertEqual(pdf, csv.with_name(csv.stem + "_rapor.pdf"))
+            self.assertTrue(pdf.read_bytes().startswith(b"%PDF"))
+            self.assertEqual(page_count(pdf), 2)
+
+    def test_custom_output_path_and_driver(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            csv = simulate(tmp, [(10, 0.30, 0.0)])
+            out = Path(tmp) / "alt" / "rapor.pdf"
+            out.parent.mkdir()
+            self.assertEqual(create_pdf_report(csv, "Ceren", out), out)
+            data = out.read_bytes()                           # PDF başlık bilgisinde (Türkçe karakter
+            self.assertTrue(b"Ceren" in data or "Ceren".encode("utf-16-be") in data)  # varsa UTF-16)
+
+    def test_empty_log_raises_clear_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            csv = simulate(tmp, [(10, 0.30, 0.0)])
+            lines = csv.read_text(encoding="utf-8-sig").splitlines()
+            csv.write_text(lines[0] + "\n", encoding="utf-8-sig")
+            with self.assertRaises(ValueError):
+                create_pdf_report(csv)
+
+    def test_driver_name_from_filename(self):
+        self.assertEqual(driver_from_filename("logs/surus_Ceren_20261222_101500.csv"), "Ceren")
+        self.assertEqual(driver_from_filename("surus_Ali_Veli_20261222_101500.csv"), "Ali Veli")
+        self.assertEqual(driver_from_filename("baska.csv"), "")
+
+    def test_recommendation_mentions_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            safe = scorecard(load_log(simulate(tmp, [(30, 0.30, 0.0)])))
+            self.assertIn("güvenli", recommendation(safe, ""))
+            risky = scorecard(load_log(simulate(tmp, [(10, 0.30, 0.0), (3, 0.05, 0.0)])))
+            text = recommendation(risky, "Son 10 dk içinde 3 kırmızı uyarı")
+            self.assertIn("mikro uyku", text)
+            self.assertIn("şoför değişimi", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
