@@ -103,5 +103,15 @@ class TestAlerts(unittest.TestCase):
             config.SHIFT_MAX_DRIVE_SEC = old
 
 
+    def test_microsleep_fires_immediately_even_in_cooldown(self):
+        drive(self.mgr, 3, fat("YUKSEK"))                     # kırmızı uyarı verildi
+        n = len(self.fake.calls)
+        ms = NS(level="YUKSEK", microsleep=True, new_microsleep=True)
+        d = self.mgr.update(3.2, ms, None)                    # cooldown içinde, bekleme yok
+        self.assertTrue(d.fired)
+        self.assertEqual(d.level, RED)
+        self.assertEqual(len(self.fake.calls), n + 1)
+
+
 if __name__ == "__main__":
     unittest.main()

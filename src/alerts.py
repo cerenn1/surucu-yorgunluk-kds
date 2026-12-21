@@ -164,14 +164,17 @@ class AlertManager:
         level, message = self.classify(fatigue, attention)
         if level != self._cand:
             self._cand, self._cand_since = level, t
-        held = level != NONE and t - self._cand_since >= config.ALERT_HOLD_SEC
+        # Mikro uyku zaten 1.5 sn süre şartıyla doğrulandı: ek bekleme ve cooldown uygulanmaz
+        microsleep = bool(getattr(fatigue, "microsleep", False))
+        new_microsleep = bool(getattr(fatigue, "new_microsleep", False))
+        held = level != NONE and (microsleep or t - self._cand_since >= config.ALERT_HOLD_SEC)
 
         fired = False
         if held:
             cooldown = (config.ALERT_RED_COOLDOWN_SEC if level == RED
                         else config.ALERT_YELLOW_COOLDOWN_SEC)
             last = self._last_fire.get(level)
-            if last is None or t - last >= cooldown:
+            if new_microsleep or last is None or t - last >= cooldown:
                 self._last_fire[level] = t
                 fired = True
                 self.counts[level] += 1
