@@ -8,7 +8,8 @@ app.py — Tam sistem canlı uygulaması (Faz 2-5).
         → SessionLogger    (Faz 5: logs/*.csv)
 
 Kayıtlı kişisel profil gerekir (önce Faz 1 / run_phase1 ile kalibrasyon).
-Kısayollar: Q/ESC çıkış · N gece simülasyonu · C CLAHE · M yüz ağı · R skorları sıfırla
+Akış: 3 sn poz kalibrasyonu (S ile atlanır) → izleme.
+Kısayollar: Q/ESC çıkış · N gece simülasyonu · C CLAHE · M yüz ağı · R poz kalibrasyonu + skorları sıfırla
 """
 import time
 from contextlib import nullcontext
@@ -18,7 +19,7 @@ import cv2
 from . import config
 from .alerts import RED as ALERT_RED, YELLOW as ALERT_YELLOW, AlertManager
 from .attention import KIND_LABELS, AttentionMonitor
-from .calibration import load_profile
+from .calibration import PoseRecalibrator, load_profile, save_profile
 from .camera import CameraSession
 from .face_landmarks import FaceMeshDetector, draw_face_mesh
 from .fatigue import LEVEL_LABELS, FatigueMonitor
@@ -33,12 +34,13 @@ FACE_LOST_RESET_SEC = 5.0   # Yüz bu kadar süre kayıpsa PERCLOS penceresi sı
 
 
 def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
-               log: bool = True):
+               log: bool = True, pose_recal: bool = True):
     """
     Canlı izlemeyi çalıştırır. Modüller ayrı ayrı açılıp kapatılabilir:
-      attention : Faz 3 dikkat dağınıklığı paneli
-      alerts    : Faz 4 sesli/ekran uyarıları ve vardiya önerisi (dikkat modülünü de açar)
-      log       : Faz 5 CSV kaydı (yol: run_system.last_log_path)
+      attention  : Faz 3 dikkat dağınıklığı paneli
+      alerts     : Faz 4 sesli/ekran uyarıları ve vardiya önerisi (dikkat modülünü de açar)
+      log        : Faz 5 CSV kaydı (yol: run_system.last_log_path)
+      pose_recal : Oturum başında 3 sn poz kalibrasyonu (Pitch/Yaw bazalını tazeler)
     Oturum sonunda son FatigueState'i döndürür.
     """
     profile = load_profile(driver_name)
@@ -46,18 +48,31 @@ def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
         raise RuntimeError(f"'{driver_name}' için kayıtlı profil yok. Önce run_phase1() ile kalibre edin.")
     print("Profil yüklendi →", profile.summary())
 
-    monitor = FatigueMonitor(profile)
     attention = attention or alerts
-    att_monitor = AttentionMonitor(profile) if attention else None
     alert_mgr = AlertManager() if alerts else None
-    att = decision = None
     logger = SessionLogger(driver_name) if log else None
     run_system.last_log_path = logger.path if logger else None
     if logger:
         print("Sürüş kaydı:", logger.path)
+
+    recal = PoseRecalibrator()
+    monitor = att_monitor = None
+
+    def start_monitoring(p):
+        nonlocal monitor, att_monitor
+        monitor = FatigueMonitor(p)
+        att_monitor = AttentionMonitor(p) if attention else None
+
+    if pose_recal:
+        phase = "POZ"
+    else:
+        phase = "IZLEME"
+        start_monitoring(profile)
+
     enhancer = LightingEnhancer()
     night_mode, show_mesh = False, True
-    state, last_face_t, fail_count = None, time.monotonic(), 0
+    state = att = decision = None
+    last_face_t, fail_count = time.monotonic(), 0
 
     # Kayıt dosyası ilk açılır, son kapanır: kamera/model hatasında da düzgün kapanır
     with (logger or nullcontext()), FaceMeshDetector() as detector, CameraSession() as cam:
@@ -78,13 +93,38 @@ def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
 
             landmarks = detector.detect(frame)
             now = time.monotonic()
-            measured = False
+            pose = None
             if landmarks is not None:
                 pose = estimate_head_pose(landmarks, w, h)
                 if show_mesh:
                     draw_face_mesh(frame, landmarks)
                 if pose is not None:
                     draw_pose_axis(frame, landmarks, pose)
+
+            # ---- Aşama 1: oturum başı poz kalibrasyonu ----
+            if phase == "POZ":
+                if pose is not None:
+                    recal.add(now, pose.pitch, pose.yaw, pose.roll)
+                if recal.done(now):
+                    updated = recal.apply(profile)
+                    if updated is None:
+                        print("Poz kalibrasyonu tekrarlanıyor:", recal.failure)
+                        failure = recal.failure
+                        recal.start(now)
+                        recal.failure = failure
+                    else:
+                        print(f"Poz bazalı güncellendi: Pitch {profile.pitch_base:+.1f}° → "
+                              f"{updated.pitch_base:+.1f}°, Yaw {profile.yaw_base:+.1f}° → {updated.yaw_base:+.1f}°")
+                        profile = updated
+                        save_profile(profile)
+                        start_monitoring(profile)
+                        phase = "IZLEME"
+                frame = render_pose_recal_hud(frame, recal, now, pose is not None)
+
+            # ---- Aşama 2: izleme ----
+            else:
+                measured = False
+                if pose is not None:
                     state = monitor.update(now, mean_ear(landmarks),
                                            mouth_aspect_ratio(landmarks), pose.pitch)
                     if att_monitor:
@@ -95,20 +135,21 @@ def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
                     measured = True
                     if logger:
                         logger.log(now, state, att, decision, pose)
-            elif now - last_face_t > FACE_LOST_RESET_SEC:
-                # Sürüş süresi ve uyarı geçmişi (vardiya önerisi için) korunur
-                monitor.reset()
-                if att_monitor:
-                    att_monitor.reset()
-                state = att = decision = None
-            if logger and not measured:
-                logger.log(now, face=False)
+                elif now - last_face_t > FACE_LOST_RESET_SEC:
+                    # Sürüş süresi ve uyarı geçmişi (vardiya önerisi için) korunur
+                    monitor.reset()
+                    if att_monitor:
+                        att_monitor.reset()
+                    state = att = decision = None
+                if logger and not measured:
+                    logger.log(now, face=False)
 
-            frame = render_risk_hud(frame, state, landmarks is not None, monitor)
-            if att_monitor:
-                frame = render_attention_hud(frame, att)
-            if decision:
-                frame = render_alert_hud(frame, decision)
+                frame = render_risk_hud(frame, state, landmarks is not None, monitor)
+                if att_monitor:
+                    frame = render_attention_hud(frame, att)
+                if decision:
+                    frame = render_alert_hud(frame, decision)
+
             key = cam.show(frame)
             if key in (ord("q"), ord("Q"), 27) or cam.window_closed():
                 break
@@ -118,14 +159,33 @@ def run_system(driver_name: str, attention: bool = True, alerts: bool = True,
                 enhancer.enabled = not enhancer.enabled
             elif key in (ord("m"), ord("M")):
                 show_mesh = not show_mesh
+            elif key in (ord("s"), ord("S")) and phase == "POZ":
+                print("Poz kalibrasyonu atlandı, kayıtlı bazal kullanılıyor.")
+                start_monitoring(profile)
+                phase = "IZLEME"
             elif key in (ord("r"), ord("R")):
-                monitor.reset()
-                if att_monitor:
-                    att_monitor.reset()
+                # Poz yeniden kalibre edilir; skorlar ve uyarı geçmişi sıfırlanır
                 if alert_mgr:
                     alert_mgr.reset()
                 state = att = decision = None
+                recal.start(now)
+                phase = "POZ"
     return state
+
+
+def render_pose_recal_hud(frame, recal, now, face_found):
+    """Oturum başı poz kalibrasyonu ekranı."""
+    h, w = frame.shape[:2]
+    panel(frame, w // 2 - 280, h // 2 - 70, w // 2 + 280, h // 2 + 80, alpha=0.75)
+    progress_bar(frame, w // 2 - 240, h // 2 + 30, 480, 20, recal.progress(now))
+    texts = [("POZ KALİBRASYONU", (w // 2 - 120, h // 2 - 62), CYAN, 26),
+             ("Yola bakar gibi kameraya düz bakın, sabit durun", (w // 2 - 245, h // 2 - 22), WHITE, 19),
+             (f"{recal.n} kare   ·   S: atla", (w // 2 - 240, h // 2 + 56), GRAY, 15)]
+    if recal.failure:
+        texts.append((f"Tekrar: {recal.failure}", (w // 2 - 240, h // 2 + 4), YELLOW, 16, 1))
+    if not face_found:
+        texts.append(("YÜZ ALGILANAMADI — kameraya bakın", (w // 2 - 190, h - 60), RED, 24, 2))
+    return draw_texts(frame, texts)
 
 
 def render_risk_hud(frame, st, face_found, monitor):
@@ -159,7 +219,7 @@ def render_risk_hud(frame, st, face_found, monitor):
                           (20, h - 62), YELLOW, 16))
     if not face_found:
         texts.append(("YÜZ ALGILANAMADI — kameraya bakın", (w // 2 - 190, h - 60), RED, 24))
-    texts.append(("Q: Çıkış  N: Gece  C: CLAHE  M: Ağ  R: Skoru sıfırla", (20, 16), GRAY, 14))
+    texts.append(("Q: Çıkış  N: Gece  C: CLAHE  M: Ağ  R: Poz kalibrasyonu", (20, 16), GRAY, 14))
     return draw_texts(frame, texts)
 
 
