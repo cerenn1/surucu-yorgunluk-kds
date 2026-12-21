@@ -26,12 +26,25 @@ except AttributeError:  # Çok eski MediaPipe sürümlerinde bulunmayabilir
     _TESSELATION = []
 
 
+class ModelError(RuntimeError):
+    """Yüz modeli indirilemedi / açılamadı. Mesaj kullanıcıya doğrudan gösterilir."""
+
+
 def ensure_model(path=config.MODEL_PATH, url=config.MODEL_URL) -> str:
     """Model dosyası yoksa indirir, yolunu döndürür."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists():
+    if not path.exists() or path.stat().st_size == 0:
         print(f"Model indiriliyor: {url}")
-        urllib.request.urlretrieve(url, path)
+        tmp = path.with_suffix(".part")
+        try:
+            urllib.request.urlretrieve(url, tmp)
+            tmp.replace(path)               # yarım inen dosya modeli bozmasın
+        except OSError as e:
+            tmp.unlink(missing_ok=True)
+            raise ModelError(
+                f"Yüz modeli indirilemedi ({e}).\n"
+                f"  • İnternet bağlantınızı kontrol edin, ya da\n"
+                f"  • {url}\n    adresinden dosyayı indirip şuraya koyun: {path}") from None
         print(f"Model kaydedildi: {path} ({path.stat().st_size / 1e6:.1f} MB)")
     return str(path)
 
@@ -47,8 +60,11 @@ class FaceMeshDetector:
         model_path = model_path or ensure_model()
         # Türkçe karakterli yollarda (ör. 'Masaüstü') MediaPipe dosyayı açamaz;
         # bu yüzden modeli Python ile okuyup bellekten veriyoruz.
-        with open(model_path, "rb") as f:
-            model_buffer = f.read()
+        try:
+            with open(model_path, "rb") as f:
+                model_buffer = f.read()
+        except OSError as e:
+            raise ModelError(f"Model dosyası okunamadı: {model_path} ({e})") from None
         options = vision.FaceLandmarkerOptions(
             base_options=mp_tasks.BaseOptions(model_asset_buffer=model_buffer),
             running_mode=vision.RunningMode.VIDEO,
@@ -57,7 +73,12 @@ class FaceMeshDetector:
             min_face_presence_confidence=0.5,
             min_tracking_confidence=0.5,
         )
-        self._landmarker = vision.FaceLandmarker.create_from_options(options)
+        try:
+            self._landmarker = vision.FaceLandmarker.create_from_options(options)
+        except (RuntimeError, ValueError) as e:
+            raise ModelError(f"Yüz modeli yüklenemedi ({e}).\n"
+                             f"  • Dosya bozuk olabilir: {model_path} dosyasını silip tekrar çalıştırın "
+                             "(otomatik yeniden indirilir).") from None
         self._t0 = time.monotonic()
         self._last_ts = -1
 

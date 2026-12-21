@@ -16,6 +16,18 @@ import cv2
 from . import config
 
 
+class CameraError(RuntimeError):
+    """Kamera açılamadı / bağlantı koptu. Mesaj kullanıcıya doğrudan gösterilir."""
+
+
+CAMERA_HELP = (
+    "Kamera açılamadı (index={index}).\n"
+    "  • Başka bir uygulama (Zoom, Teams, tarayıcı) kamerayı kullanıyor olabilir: kapatıp tekrar deneyin.\n"
+    "  • Windows Ayarlar > Gizlilik > Kamera bölümünde masaüstü uygulamalarına izin verin.\n"
+    "  • Harici kamera kullanıyorsanız src/config.py içinde CAMERA_INDEX = 1 yapmayı deneyin.\n"
+    "  • Dizüstü bilgisayarda kamera kapağı / Fn kamera tuşu kapalı olabilir.")
+
+
 class CameraSession:
     def __init__(self, index: int = config.CAMERA_INDEX,
                  width: int = config.FRAME_WIDTH, height: int = config.FRAME_HEIGHT,
@@ -30,19 +42,34 @@ class CameraSession:
     # ---------------- context manager ----------------
     def __enter__(self):
         # Windows'ta DirectShow arka ucu kamerayı çok daha hızlı açar
+        if not self._open():
+            self.cap = None
+            raise CameraError(CAMERA_HELP.format(index=self.index))
+        cv2.namedWindow(self.window_name, cv2.WINDOW_NORMAL)
+        cv2.resizeWindow(self.window_name, self.width, self.height)
+        return self
+
+    def _open(self) -> bool:
         backend = cv2.CAP_DSHOW if platform.system() == "Windows" else cv2.CAP_ANY
         self.cap = cv2.VideoCapture(self.index, backend)
         if not self.cap.isOpened():
             self.cap = cv2.VideoCapture(self.index)  # Varsayılan arka uçla tekrar dene
         if not self.cap.isOpened():
-            raise RuntimeError(
-                f"Kamera açılamadı (index={self.index}). Başka bir uygulama "
-                "kamerayı kullanıyor olabilir ya da config.CAMERA_INDEX'i 1 yapmayı deneyin.")
+            return False
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
-        cv2.namedWindow(self.window_name, cv2.WINDOW_NORMAL)
-        cv2.resizeWindow(self.window_name, self.width, self.height)
-        return self
+        return True
+
+    def reopen(self) -> bool:
+        """Bağlantı koptuğunda (USB çıkarıldı, sürücü takıldı) kamerayı yeniden açmayı dener."""
+        if self.cap is not None:
+            self.cap.release()
+        ok = self._open()
+        if ok:
+            for _ in range(5):          # ilk birkaç kare çoğu kamerada boş gelir
+                if self.cap.read()[0]:
+                    return True
+        return False
 
     def __exit__(self, exc_type, exc, tb):
         self.release()
