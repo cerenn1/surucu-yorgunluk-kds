@@ -147,8 +147,10 @@ class AlertManager:
         self.counts = {YELLOW: 0, RED: 0}
 
     @staticmethod
-    def classify(fatigue, attention):
+    def classify(fatigue, attention, face_lost_sec: float = 0.0):
         """Yorgunluk ve dikkat durumlarını tek uyarı seviyesine indirger. (seviye, mesaj)"""
+        if face_lost_sec >= config.FACE_LOST_ALERT_SEC:
+            return YELLOW, config.ALERT_MSG_FACE_LOST
         f = fatigue.level if fatigue else "DUSUK"
         a = attention.level if attention else "DUSUK"
         a_event = bool(attention and attention.event_active)
@@ -160,14 +162,18 @@ class AlertManager:
             return YELLOW, config.ALERT_MSG_YELLOW
         return NONE, None
 
-    def update(self, t: float, fatigue=None, attention=None) -> AlertDecision:
-        level, message = self.classify(fatigue, attention)
+    def update(self, t: float, fatigue=None, attention=None,
+               face_lost_sec: float = 0.0) -> AlertDecision:
+        """face_lost_sec: yüzün kesintisiz görülemediği süre (yüz varken 0)."""
+        level, message = self.classify(fatigue, attention, face_lost_sec)
         if level != self._cand:
             self._cand, self._cand_since = level, t
         # Mikro uyku zaten 1.5 sn süre şartıyla doğrulandı: ek bekleme ve cooldown uygulanmaz
         microsleep = bool(getattr(fatigue, "microsleep", False))
         new_microsleep = bool(getattr(fatigue, "new_microsleep", False))
-        held = level != NONE and (microsleep or t - self._cand_since >= config.ALERT_HOLD_SEC)
+        # Yüz kaybı da kendi süre şartıyla (3 sn) doğrulandığı için ek bekleme yok
+        face_lost = face_lost_sec >= config.FACE_LOST_ALERT_SEC
+        held = level != NONE and (microsleep or face_lost or t - self._cand_since >= config.ALERT_HOLD_SEC)
 
         fired = False
         if held:

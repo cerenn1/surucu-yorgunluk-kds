@@ -134,6 +134,10 @@ ALERT_VOICE_ENABLED = True       # False: yalnızca bip, konuşma yok
 ALERT_MSG_YELLOW = "Lütfen yola odaklanın"
 ALERT_MSG_RED = "Yorgunluk tespit edildi, mola verin"
 ALERT_MSG_RED_ATTENTION = "Tehlikeli dikkat dağınıklığı, yola odaklanın"
+ALERT_MSG_FACE_LOST = "Yüz algılanamıyor, lütfen yola bakın"
+FACE_LOST_ALERT_SEC = 3.0        # Yüz bu kadar kesintisiz görülemezse sarı uyarı
+                                 # (baş tamamen çevrildi/düştü ya da ortam çok karanlık)
+CAMERA_LOST_SEC = 3.0            # Kameradan bu kadar kare gelmezse bir kez yeniden bağlanılır
 
 # Şoför vardiya değişimi önerisi — DEMO İÇİN bu değerleri küçültün (ör. SHIFT_MAX_DRIVE_SEC = 90)
 SHIFT_MAX_DRIVE_SEC = 4.5 * 3600 # Kesintisiz sürüş üst sınırı (AB mevzuatı: 4,5 saat)

@@ -113,5 +113,12 @@ class TestAlerts(unittest.TestCase):
         self.assertEqual(len(self.fake.calls), n + 1)
 
 
+    def test_face_lost_gives_yellow_after_threshold(self):
+        self.assertEqual(self.mgr.update(0.0, None, None, face_lost_sec=1.0).level, NONE)
+        d = self.mgr.update(0.1, None, None, face_lost_sec=config.FACE_LOST_ALERT_SEC)
+        self.assertEqual(d.level, YELLOW)
+        self.assertEqual(self.fake.calls[-1], (YELLOW, config.ALERT_MSG_FACE_LOST))
+
+
 if __name__ == "__main__":
     unittest.main()
