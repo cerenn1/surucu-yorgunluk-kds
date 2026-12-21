@@ -19,13 +19,13 @@ FPS = 30.0
 
 
 def simulate(tmp, phases):
-    """phases: [(saniye, ear, yaw)] → sahte sürüş, CSV yolu döndürür."""
+    """phases: [(saniye, ear, yaw)] veya (saniye, ear, yaw, mar) → sahte sürüş, CSV yolu."""
     fm, am, al = FatigueMonitor(PROFILE), AttentionMonitor(PROFILE), AlertManager(SilentBackend())
     t = 0.0
     with SessionLogger("Test Sürücü", log_dir=Path(tmp)) as log:
-        for sec, ear, yaw in phases:
+        for sec, ear, yaw, *mar in phases:
             for _ in range(int(sec * FPS)):
-                f = fm.update(t, ear, 0.05, 0.0)
+                f = fm.update(t, ear, mar[0] if mar else 0.05, 0.0)
                 a = am.update(t, yaw, 0.0)
                 d = al.update(t, f, a)
                 log.log(t, f, a, d, HeadPose(0.0, yaw, 0.0, None, None))
@@ -55,6 +55,27 @@ class TestSessionLog(unittest.TestCase):
             self.assertLess(card["score"], 70)
             self.assertGreaterEqual(card["metrics"]["red_alerts"], 1)
             self.assertGreaterEqual(card["metrics"]["distractions"], 1)
+
+
+    def test_microsleep_and_yawn_logged_and_penalized(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = simulate(tmp, [(20, 0.30, 0.0), (2.5, 0.05, 0.0), (5, 0.30, 0.0),
+                                  (3, 0.30, 0.0, 0.8), (5, 0.30, 0.0)])
+            df = load_log(path)
+            self.assertEqual(int(df["mikro_uyku_olay"].sum()), 1)
+            self.assertEqual(int(df["esneme_olay"].sum()), 1)
+            card = scorecard(df)
+            self.assertEqual(card["metrics"]["microsleeps"], 1)
+            self.assertEqual(card["metrics"]["yawns"], 1)
+            self.assertGreaterEqual(card["penalties"]["microsleeps"], 10)
+
+    def test_old_log_without_new_columns_still_loads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = simulate(tmp, [(5, 0.30, 0.0)])
+            df = load_log(path).drop(columns=["kapali_sn", "mikro_uyku_olay", "esneme_olay"])
+            old = Path(tmp) / "eski.csv"
+            df.to_csv(old, index=False, encoding="utf-8-sig")
+            self.assertEqual(scorecard(load_log(old))["metrics"]["microsleeps"], 0)
 
 
 if __name__ == "__main__":

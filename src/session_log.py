@@ -13,7 +13,8 @@ from . import config
 
 COLUMNS = ["zaman", "t_sn", "yuz", "ear", "mar", "pitch", "yaw", "perclos",
            "yorgunluk_skor", "yorgunluk_seviye", "dikkat_tur", "dikkat_skor",
-           "dikkat_seviye", "dikkat_olay", "uyari_seviye", "uyari_tetik", "vardiya_onerisi"]
+           "dikkat_seviye", "dikkat_olay", "uyari_seviye", "uyari_tetik", "vardiya_onerisi",
+           "kapali_sn", "mikro_uyku_olay", "esneme_olay"]
 
 
 def _safe(name: str) -> str:
@@ -38,7 +39,8 @@ class SessionLogger:
         if self._t0 is None:
             self._t0 = t
         important = bool(decision and (decision.fired or decision.shift_fired)) or \
-            bool(attention and attention.new_event)
+            bool(attention and attention.new_event) or \
+            bool(fatigue and (fatigue.new_microsleep or fatigue.new_yawn))
         if not important and self._last is not None and t - self._last < self.interval:
             return
         self._last = t
@@ -53,6 +55,7 @@ class SessionLogger:
             int(bool(a and a.new_event)),
             d.level if d else "", int(bool(d and d.fired)),
             d.shift.reason if d and d.shift else "",
+            r(f and f.closed_sec, 2), int(bool(f and f.new_microsleep)), int(bool(f and f.new_yawn)),
         ])
         self._f.flush()
         self.rows += 1

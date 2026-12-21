@@ -3,7 +3,7 @@ report.py — Faz 5: oturum sonu Sürücü Güvenlik Karnesi (100 üzerinden) ve
 
 Karne = 100 − Σ min(katsayı × gösterge, üst_sınır)   (config.SCORE_PENALTY)
 Göstergeler: ortalama yorgunluk skoru, kırmızı seviyede geçen süre %, kırmızı/sarı uyarı
-sayısı, dikkat dağınıklığı olay sayısı.
+sayısı, dikkat dağınıklığı, mikro uyku ve esneme olay sayıları.
 """
 from pathlib import Path
 
@@ -19,6 +19,9 @@ def latest_log(log_dir=config.LOG_DIR):
 
 def load_log(path) -> pd.DataFrame:
     df = pd.read_csv(path, encoding="utf-8-sig")
+    for c in ("kapali_sn", "mikro_uyku_olay", "esneme_olay"):   # eski sürüm kayıtları
+        if c not in df.columns:
+            df[c] = 0
     for c in ("dikkat_tur", "uyari_seviye", "vardiya_onerisi", "yorgunluk_seviye"):
         df[c] = df[c].astype("object").fillna("").astype(str)
     return df
@@ -42,6 +45,8 @@ def scorecard(df: pd.DataFrame) -> dict:
         "red_alerts": int(((df["uyari_tetik"] == 1) & (df["uyari_seviye"] == "KIRMIZI")).sum()),
         "yellow_alerts": int(((df["uyari_tetik"] == 1) & (df["uyari_seviye"] == "SARI")).sum()),
         "distractions": int(df["dikkat_olay"].sum()),
+        "microsleeps": int(df["mikro_uyku_olay"].sum()),
+        "yawns": int(df["esneme_olay"].sum()),
         "shift_advised": bool((df["vardiya_onerisi"] != "").any()),
     }
     penalties = {k: round(min(c * metrics[k], cap), 1) for k, (c, cap) in config.SCORE_PENALTY.items()}
@@ -69,7 +74,9 @@ def print_scorecard(card: dict, driver: str = "") -> None:
             ("Kırmızı seviyede süre (%)", m["red_time_pct"], p["red_time_pct"]),
             ("Kırmızı uyarı sayısı", m["red_alerts"], p["red_alerts"]),
             ("Sarı uyarı sayısı", m["yellow_alerts"], p["yellow_alerts"]),
-            ("Dikkat dağınıklığı olayı", m["distractions"], p["distractions"])]
+            ("Dikkat dağınıklığı olayı", m["distractions"], p["distractions"]),
+            ("Mikro uyku", m["microsleeps"], p["microsleeps"]),
+            ("Esneme", m["yawns"], p["yawns"])]
     for name, val, pen in rows:
         print(f" {name:<28}{val:>8}   -{pen:4.1f}")
     print("-" * 52)
@@ -99,6 +106,10 @@ def plot_session(df: pd.DataFrame, title: str = ""):
     ax[1].plot(t, 100 * df["perclos"], color="tab:purple", label="PERCLOS %")
     ax2 = ax[1].twinx()
     ax2.plot(t, df["ear"], color="tab:green", alpha=0.6, label="EAR")
+    for col, mk, c, lab in (("mikro_uyku_olay", "X", "red", "Mikro uyku"), ("esneme_olay", "^", "tab:orange", "Esneme")):
+        hit = df[df[col] == 1]
+        ax[1].scatter(hit["t_sn"] / 60, [95] * len(hit), marker=mk, color=c, s=60, label=lab, zorder=3)
+    ax[1].set_ylim(0, 100)
     ax[1].set_ylabel("PERCLOS (%)")
     ax2.set_ylabel("EAR")
     ax[1].legend(loc="upper left", fontsize=8)

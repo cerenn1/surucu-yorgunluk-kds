@@ -154,4 +154,6 @@ SCORE_PENALTY = {
     "red_alerts":     (5.0, 20),  # her kırmızı uyarı 5 puan, en fazla 20
     "yellow_alerts":  (1.5, 10),  # her sarı uyarı 1.5 puan, en fazla 10
     "distractions":   (2.0, 15),  # her dikkat dağınıklığı olayı 2 puan, en fazla 15
+    "microsleeps":    (10.0, 30), # her mikro uyku 10 puan, en fazla 30 (en kritik olay)
+    "yawns":          (1.0, 5),   # her esneme 1 puan, en fazla 5
 }
