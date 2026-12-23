@@ -19,6 +19,9 @@ geometrik ölçümler ve kişiselleştirilmiş eşikler kurulur.
 - **Müziksiz, otomotiv tipi uyarılar:** kısa bip/alarm ve tek cümlelik sesli mesaj.
 - **Kayıt ve rapor:** her oturum CSV'ye yazılır. Oturum sonunda PDF rapor otomatik oluşur, Jupyter'de karne ve
   zaman grafikleri incelenir.
+- **Filo / yönetici paneli:** `streamlit run dashboard.py` ile tüm sürüşlerin karneleri, riskli saatler, olay
+  dağılımı ve tek tıkla PDF indirme tek ekranda.
+- **Ölçülebilir doğruluk:** test sırasında `G` tuşuyla gerçek göz kapama işaretlenir, TP/FP/FN otomatik hesaplanır.
 - **Dayanıklılık:** Kamera açılmazsa ya da koparsa, model inmezse veya yüz kaybolursa program çökmez, anlaşılır
   Türkçe mesaj ve yönlendirme verir.
 
@@ -42,6 +45,9 @@ Kamera ─► Ön İşleme ─► Yüz Ağı ─► Öznitelikler ─► Kişise
 | Kayıt | `src/session_log.py` | `logs/surus_<sürücü>_<tarih>.csv` |
 | Rapor | `src/report.py` | Güvenlik karnesi ve zaman grafikleri |
 | PDF rapor | `src/pdf_report.py` | 2 sayfalık PDF Sürücü Güvenlik Raporu (matplotlib `PdfPages`, ek paket yok) |
+| Doğrulama | `src/evaluation.py` | `G` etiketlerinden mikro uyku TP/FP/FN, duyarlılık, kesinlik, gecikme, yanlış alarm/dk |
+| Filo verisi | `src/fleet.py`, `src/dashboard_charts.py` | Tüm oturumların karnesi, süzgeçler, saatlik risk; panel grafikleri |
+| Filo paneli | `dashboard.py` | Streamlit yönetici arayüzü (yalnızca sunum; hesaplar `src/fleet.py`'de) |
 | Canlı uygulama | `src/app.py` | `run_system()`: tüm katmanları birleştiren döngü, HUD panelleri, uç durum yönetimi |
 | Kalibrasyon uygulaması | `src/phase1_app.py` | `run_phase1()`: ilk 5 sn kişisel profil ölçümü |
 | Arayüz yardımcıları | `src/ui.py`, `src/camera.py` | Harf önbellekli hızlı Türkçe metin çizimi, güvenli kamera oturumu ve yeniden bağlanma |
@@ -211,6 +217,7 @@ jupyter notebook surucu_yorgunluk_sistemi.ipynb
 | 6 | **Tam sistem:** poz kalibrasyonu + yorgunluk + dikkat + uyarılar + vardiya önerisi + CSV kaydı + otomatik PDF |
 | 7 | Sürücü Güvenlik Karnesi ve zaman grafikleri |
 | 8 | PDF Sürücü Güvenlik Raporu: istenen kayıttan yeniden üretir ve açar |
+| 9 | Otomatik doğrulama: `G` etiketli oturumdan TP/FP/FN ve `DOGRULAMA.md` satırı |
 
 ### Python
 
@@ -241,6 +248,26 @@ Oturum bitince `logs/surus_<sürücü>_<tarih>_rapor.pdf` oluşturulur:
 - **Sayfa 2:** zaman grafikleri: yorgunluk ve dikkat skorları ile uyarı anları, PERCLOS/EAR ile mikro uyku ve
   esneme işaretleri, baş açıları ile dikkat olayları.
 
+### Filo / Yönetici Paneli (Streamlit)
+
+```bash
+streamlit run dashboard.py
+```
+
+Tarayıcıda `http://localhost:8501` açılır. `logs/` altındaki tüm sürüş kayıtları okunur:
+
+| Bölüm | İçerik |
+|---|---|
+| Süzgeçler | Sürücü ve tarih aralığı, **Yenile** (yeni kayıtları okur) |
+| Özet | Oturum sayısı, toplam sürüş, ortalama karne, mikro uyku, vardiya önerisi alan oturum, en riskli saat |
+| Sürüş karneleri | Oturum başına puan çubuğu, not (A–D), olay ve uyarı sayıları |
+| Olay dağılımı ve karne trendi | Mikro uyku / esneme / dikkat dağınıklığı toplamları; oturumlara göre karne |
+| Riskli saatler | Günün saatine göre olaylar (türe göre) ve ortalama yorgunluk skoru, tablo görünümü |
+| Oturum detayı | Seçilen oturumun zaman grafikleri ve **PDF Sürücü Güvenlik Raporu indir** butonu |
+
+Başka bir kayıt klasörü için: `KDS_LOG_DIR=yol/logs streamlit run dashboard.py` (Windows PowerShell:
+`$env:KDS_LOG_DIR="yol\logs"; streamlit run dashboard.py`). Okunamayan kayıtlar atlanır ve adları uyarı olarak gösterilir.
+
 ### Hata ve uç durumlar
 
 | Durum | Sistem davranışı |
@@ -262,10 +289,11 @@ Oturum bitince `logs/surus_<sürücü>_<tarih>_rapor.pdf` oluşturulur:
 | M | Yüz ağını göster/gizle |
 | R | Kalibrasyon ekranında yeniden kalibre eder. İzleme ekranında poz kalibrasyonunu tekrarlar ve skorları sıfırlar |
 | S | Oturum başı poz kalibrasyonunu atlar (kayıtlı bazal kullanılır) |
+| G | Doğrulama etiketi: "şu an gerçekten göz kapatıyorum" (bas: başla, tekrar bas: bitir). Üst şeritte kırmızı rozet |
 
 ## Testler
 
-Kamera gerektirmeyen **65 test** vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
+Kamera gerektirmeyen **79 test** vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
 
 - **Algoritma:** uyanık sürücü, göz kırpma, mikro uyku, esneme ve konuşma, baş düşmesi, ayna kontrolü, uzun yana
   veya aşağı bakış, kişiselleştirme, poz kalibrasyonu.
@@ -273,7 +301,9 @@ Kamera gerektirmeyen **65 test** vardır. Zaman dışarıdan verildiği için se
   eski kayıtlarla uyumluluk, PDF rapor.
 - **Dayanıklılık:** kamera açılamaması, model indirilememesi veya bozuk olması, eksik profil.
 - **Uçtan uca:** canlı döngü sahte kamera ve sahte saatle çalıştırılır. Poz kalibrasyonu, yüz kaybı, mikro uyku,
-  kamera kopması ve yeniden bağlanma ile otomatik PDF bu test içinde doğrulanır.
+  kamera kopması ve yeniden bağlanma, `G` etiketiyle otomatik TP/FP/FN ve otomatik PDF bu test içinde doğrulanır.
+- **Panel:** filo veri katmanı (süzgeçler, saatlik risk, bozuk kayıt), grafik renkleri ve Streamlit paneli
+  (`streamlit.testing.AppTest` ile tarayıcısız çalıştırma; streamlit kurulu değilse atlanır).
 
 ```bash
 python -m unittest discover -s tests -v
@@ -284,7 +314,8 @@ python -m unittest discover -s tests -v
 Gerçek kamera ve kişiyle doğruluk ölçümü için 12 senaryoluk protokol ve sonuç matrisi
 [docs/DOGRULAMA.md](docs/DOGRULAMA.md) dosyasındadır. Senaryolar: normal sürüş, göz kırpma, mikro uyku, göz kısma,
 esneme, konuşma, yana ve aşağı bakma, gözlük, düşük ışık, yüz kaybı, kamera kopması. Her senaryo için TP/FP/FN,
-duyarlılık, kesinlik, yanlış alarm/dk ve gecikme hesaplanır.
+duyarlılık, kesinlik, yanlış alarm/dk ve gecikme hesaplanır. Mikro uyku senaryolarında sayım `G` tuşuyla etiketleme
+ve `src/evaluation.py` (notebook bölüm 9) sayesinde otomatiktir.
 
 ## Proje Yapısı
 
@@ -302,11 +333,15 @@ surucu-yorgunluk-kds/
 │   ├── session_log.py      # CSV kaydı
 │   ├── report.py           # güvenlik karnesi + grafikler
 │   ├── pdf_report.py       # PDF Sürücü Güvenlik Raporu
+│   ├── evaluation.py       # G etiketlerinden otomatik TP/FP/FN
+│   ├── fleet.py            # filo paneli veri katmanı
+│   ├── dashboard_charts.py # filo paneli grafikleri
 │   ├── app.py              # tam sistem canlı uygulama (run_system)
 │   ├── phase1_app.py       # kalibrasyon uygulaması (run_phase1)
 │   ├── camera.py, ui.py    # kamera oturumu, HUD
 │   └── phase2_app.py       # geriye uyumluluk
-├── tests/                  # birim, dayanıklılık ve uçtan uca testler
+├── dashboard.py            # Streamlit Filo / Yönetici Paneli
+├── tests/                  # birim, dayanıklılık, uçtan uca ve panel testleri
 ├── docs/DOGRULAMA.md       # doğrulama protokolü ve sonuç matrisi
 ├── data/                   # driver_profiles.json (git dışı)
 ├── logs/                   # sürüş kayıtları ve PDF raporlar (git dışı)
@@ -331,7 +366,6 @@ Görüntü kaydedilmez. Yalnızca sayısal ölçümler CSV'ye yazılır. Sürüc
 - Kafa pozunu genel 3B model + `solvePnP` yerine MediaPipe'ın yüz dönüşüm matrisinden almak (daha kararlı Roll/Yaw).
 - Göz kırpma hızı ve kırpma süresi gibi ek özellikler, hazır veri setleriyle (NTHU-DDD, DROZY) eğitilmiş bir sınıflandırıcı.
 - Kızılötesi (IR) kamerayla gece testi ve güneş gözlüğü desteği.
-- Test sırasında tuşla gerçek durumu işaretleyip TP/FP/FN'nin otomatik hesaplanması.
 
 ## Kaynaklar
 
