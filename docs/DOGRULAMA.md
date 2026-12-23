@@ -10,15 +10,15 @@ doğrular. Bu matris ise gerçek kişi, kamera ve ışık koşullarındaki perfo
 
 | Alan | Değer |
 |---|---|
-| Test tarihi | ____ |
-| Test eden / denek sayısı | ____ |
+| Test tarihi | 23.12.2026 (S3 kaydı: `surus_Ceren_20261223_214913.csv`, 53 sn) |
+| Test eden / denek sayısı | Ceren / 1 |
 | Bilgisayar, işlemci | ____ |
 | Kamera (dahili / harici, çözünürlük) | ____ |
 | Kameraya uzaklık (cm) | ____ |
-| Ortalama FPS (ekranın sol üstü, PDF raporu) | ____ |
+| Ortalama FPS (ekranın sol üstü, PDF raporu) | Canlı oturum 10.1–16.9 FPS (S3 kaydı ort. 16.3), yüz yokken 17.3, kalibrasyon ~10.0 |
 | Ortam ışığı (gündüz / iç mekân / loş) | ____ |
 | Gözlük | yok / numaralı / güneş gözlüğü |
-| Sürücü profili | `run_phase1` ile kalibre edildi mi: evet / hayır |
+| Sürücü profili | `run_phase1` ile kalibre edildi mi: evet (EAR_base 0.278) |
 
 **Her oturumdan önce:** `run_system` başlayınca 3 saniyelik poz kalibrasyonunda kameraya düz bakın.
 Senaryolar arasında `R` tuşuyla skorları ve poz bazalını sıfırlayabilirsiniz.
@@ -85,26 +85,68 @@ Bu yöntem S3, S9a ve S10 senaryoları için önerilir. Tuşa basma tepki süres
 |---|---|---|---|---|---|---|---|---|---|---|
 | S1 | Normal sürüş (5 dk) | 0 | ____ | – | – | ____ | – | – | – | FP/dk = ____ |
 | S2 | Hızlı göz kırpma | 20 | ____ | – | – | ____ | – | – | – | |
-| S3 | Mikro uyku | 10 | ____ | ____ | ____ | ____ | ____ | ____ | ____ | |
+| S3 | Mikro uyku (G etiketli) | 2 | 5 | 2 | 0 | 3 | %100 | %40 | 2.19 | otomatik (evaluation.py), bkz. 4.1 |
 | S4 | Göz kısma | 3 | ____ | ____ | ____ | ____ | ____ | ____ | ____ | |
-| S5 | Esneme | 10 | ____ | ____ | ____ | ____ | ____ | ____ | ____ | |
-| S6 | Konuşma / gülme | 0 | ____ | – | – | ____ | – | – | – | |
+| S5 | Esneme | 10 | ✓ | ____ | ____ | ____ | ____ | ____ | ____ | |
+| S6 | Konuşma / gülme | 0 | ____ | – | – | ____ | – | – | – | Gözlem: konuşmada MAR en çok 0.42 (eşik 0.50) |
 | S7 | Yana bakma | 10 | ____ | ____ | ____ | ____ | ____ | ____ | ____ | |
 | S8 | Aşağı bakma | 10 | ____ | ____ | ____ | ____ | ____ | ____ | ____ | |
 | S9a | Gözlük + mikro uyku | 10 | ____ | ____ | ____ | ____ | ____ | ____ | ____ | |
 | S9b | Gözlük + esneme | 10 | ____ | ____ | ____ | ____ | ____ | ____ | ____ | |
 | S10 | Düşük ışık + mikro uyku | 10 | ____ | ____ | ____ | ____ | ____ | ____ | ____ | Yüz kaybı %: ____ |
-| S11 | Yüz kaybı | 5 | ____ | ____ | ____ | ____ | ____ | ____ | ____ | |
+| S11 | Yüz kaybı | 5 | ✓ | ____ | ____ | ____ | ____ | ____ | ____ | |
 | S12 | Kamera kopması | 3 | ____ | ____ | ____ | – | ____ | – | – | |
+
+İşaretler: `✓` = canlı gözlemle çalıştığı doğrulandı, ancak tekrarlar sayılmadı (bkz. 4.2). `____` = ölçülmedi.
+
+### 4.1 S3 otomatik değerlendirme (notebook bölüm 9, 23.12.2026)
+
+| Ölçüt | Değer |
+|---|---|
+| Etiketli göz kapama / mikro uyku alarmı | 2 / 5 |
+| TP / FN / FP | 2 / 0 / 3 |
+| Duyarlılık / kesinlik / F1 | %100 / %40 / %57 |
+| Ortalama tespit gecikmesi | 2.19 sn (2.22 ve 2.16) |
+| Yanlış alarm / dk | 4.20 (etiketsiz süre 0.71 dk) |
+| Göz kapalı durumu (süre düzeyi) | duyarlılık %87, kesinlik %34, doğruluk %64 (etiketli 10.5 sn) |
+
+**CSV incelemesi (yorum):**
+- **3 FP:** Alarmlar 25.4, 28.0 ve 33.6. saniyelerde geldi. Bu anlarda EAR 0.05–0.09'du (açık gözde 0.28–0.36,
+  bazal 0.278) ve göz her seferinde 1.5–2.6 sn kesintisiz kapalı kaldı. Bu değerler tam kapanmış göz düzeyindedir,
+  yani sistem gerçek kapanmaları yakalamış görünüyor. En olası açıklama bu kapanmaların `G` ile etiketlenmemiş
+  olmasıdır. Bu doğruysa gerçek kesinlik %100'e yakındır. Kesin sonuç için oturum, her kapanmada `G`'ye basılarak
+  tekrarlanmalıdır.
+- **Gecikme:** Gecikme etiketin başından ölçülür. `G`'ye göz kapanmadan 0.6–0.7 sn önce basıldı. Gözün gerçekten
+  kapandığı andan alarma kadar geçen süre ≈ 1.5 sn'dir (`MICROSLEEP_SEC`).
+- **Süre düzeyi kesinlik (%34):** İki etiket de göz açılmadan önce kapatıldı (gözler 15.7 → 19.0 sn ve
+  43.2 → 44.0 sn arasında hâlâ kapalıydı). Etiketlenmemiş üç kapanma da bu oranı düşürüyor.
+
+### 4.2 Canlı kamera gözlemleri (23.12.2026)
+
+| Özellik | Gözlem |
+|---|---|
+| Üst şerit (kısayollar + FPS) | Açık renk duvar önünde net okunuyor |
+| `G` etiketi | Kırmızı "ETİKET: GÖZ KAPALI (G: bitir)" rozeti görünüyor, etiket CSV'ye yazılıyor |
+| Esneme (S5) | Ağız tam açıkken (HUD'da MAR 100) "esniyor" uyarısı ve sayaç artışı görüldü |
+| Konuşma (S6) | Konuşma sırasında HUD'da MAR en çok 42 görüldü (eşik 50 → esneme sayılmaz) |
+| Yüz kaybı (S11) | "YÜZ ALGILANAMADI — kameraya bakın" yazısı ve "Ölçüm bekleniyor..." paneli görüldü. Sesli sarı uyarı fark edilmedi (bkz. not) |
+| Mikro uyku ve vardiya | "Yorgunluk tespit edildi, mola verin" ve "ŞOFÖR DEĞİŞİMİ ÖNERİLİR" canlıda görüldü |
+| Filo paneli | `streamlit run dashboard.py` tarayıcıda kontrol edildi |
+
+**Not (S11):** Sarı uyarı ve sesi yalnızca uyarıların açık olduğu çağrıda üretilir
+(`run_system(name)`, notebook bölüm 6). Bölüm 5'teki `run_phase2(name)` uyarıları ve kaydı kapalı çalıştırır.
+O modda yüz kaybında yalnızca ekrandaki yazı görünür. 23.12 tarihli tek kayıtta (S3) yüz kaybı satırı yoktur.
+Bu yüzden sesli uyarının bölüm 6 ile ayrıca denenmesi önerilir. Davranış uçtan uca testte doğrulanıyor
+(`tests/test_app_loop.py`).
 
 ### Özet
 
 | Ölçüt | Değer |
 |---|---|
-| Ortalama duyarlılık (S3, S5, S7, S8) | ____ |
-| Ortalama kesinlik (S3, S5, S7, S8) | ____ |
+| Ortalama duyarlılık (S3, S5, S7, S8) | S3: %100 (S5, S7, S8 sayılmadı) |
+| Ortalama kesinlik (S3, S5, S7, S8) | S3: %40, büyük olasılıkla etiketlenmemiş kapanmalar nedeniyle (bkz. 4.1) |
 | Normal sürüşte yanlış alarm / dk (S1) | ____ |
-| En zayıf koşul ve olası nedeni | ____ |
+| En zayıf koşul ve olası nedeni | S3 kesinliği: etiketleme disiplini (her kapanmada `G`). Eşik değişikliği gerekmedi |
 
 ## 5. Eşik Ayarı
 
@@ -128,4 +170,4 @@ Bir eşik değiştirilirse ilgili senaryolar yeniden koşulur ve tablo güncelle
 | Profildeki Yaw bazalı ile sürüş sırasında düz bakış farkı | 22–30° (eşik 25°, yanlış "yana bakma") | ~0° (oturum başı poz kalibrasyonu) |
 | HUD çizimi (kare başına) | ~63 ms | ~7 ms (harf önbelleği) |
 | Yüz ağı çizimi (kare başına) | ~23 ms | ~3 ms (tek `polylines`) |
-| Kalibrasyon sırasında FPS | ~9 FPS (45 kare / 5 sn) | ____ (yeni kalibrasyonla ölçün) |
+| Kalibrasyon sırasında FPS | ~9 FPS (45 kare / 5 sn) | ~10.0 FPS (23.12, kamera ile ölçüldü; canlı izlemede 10.1–16.9, yüz yokken 17.3) |
