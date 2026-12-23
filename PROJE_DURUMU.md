@@ -18,7 +18,7 @@
 | 6 | README.md + son kod temizliği | ✅ Tamamlandı |
 | 7 | Teslim öncesi iyileştirmeler (analiz → poz kalibrasyonu, mikro uyku/esneme, hata yönetimi, performans, PDF rapor, doğrulama) | ✅ Kod + testler tamam, kamerayla deneme ve doğrulama sayıları kullanıcıda |
 | 8 | Son gün: HUD şeridi, `G` etiketleme + otomatik TP/FP/FN, Streamlit filo paneli, PDF öneri metni düzeltmesi | ✅ Tamamlandı, kamerayla doğrulandı |
-| 9 | Ses ve uyarı iyileştirmeleri: Türkçe ses, kademeli alarm, yönlendirici mola mesajları, gecikme | ✅ Kod + testler tamam (96 test); Tolga, yeni mesaj ve kalın çerçeve canlıda doğrulandı |
+| 9 | Ses ve uyarı iyileştirmeleri: Türkçe ses, kademeli alarm (sabit ton), yönlendirici mesajlar, kademeli vardiya önerisi, önlem planı | ✅ Kod + testler tamam (102 test); Tolga, yeni mesaj ve kalın çerçeve canlıda doğrulandı |
 
 ## Faz 1 — Tamamlanan Altyapı
 
@@ -159,13 +159,33 @@ Gerçek kayıt analizinden çıkan bulgular: (1) profildeki Yaw_base eskimiş �
       R ya da Q ile `SND_PURGE`. PlaySound çağrıları ayrı iş parçacığında (durdurma ölçümde 0.3–205 ms sürdü,
       kamera döngüsü beklemesin diye). Alarm çalarken ek bip yok, yalnızca mesaj. Testler: şiddetin aşamayla
       artması, frekans, bip sıklığı, 3. aşamada sessiz an olmaması, döngü dikişi, WAV biçimi, bayraklar (96 test)
-- [ ] Kullanıcı: yeni alarm seslerini kamerayla dinleme (3 aşamanın ayırt edilmesi, gözler açılınca susması)
+- [x] Canlı geri bildirim (23.12, ~22:45): siren "komik" duyuldu, Tolga mesajı göz açılınca susmadı ve tekrarladı,
+      "ŞOFÖR DEĞİŞİMİ ÖNERİLİR" çok erken çıkıyordu. Düzeltmeler:
+  - [x] **Alarm sesi:** üç aşamada da sabit 2000 Hz kokpit bip tonu (`config.ALARM_FREQ_HZ`). Genlik
+        0.40 / 0.70 / 1.0; ara 600 → 150 ms → aralıksız düz ton (`config.ALARM_BEEP_MS`). Frekans taraması kaldırıldı
+  - [x] **TTS:** Gözler açılınca ya da uyarı seviyesi düşünce bekleyen mesaj silinir ve süren konuşma kesilir
+        (`silence_voice`, SAPI purge). Aynı mesaj 20 sn içinde tekrar okunmaz (`config.VOICE_REPEAT_SEC`). Neden:
+        kırmızı seviye sürdükçe 6 sn cooldown'la aynı mesaj yeniden okunuyordu
+  - [x] **Kademeli vardiya önerisi** (`ShiftAdvisor`, `ALERT_MSG_SHIFT_TIER`): 1 kısa mola/takip (≥ 2 kırmızı ya da
+        ≥ 3 uyarı), 2 dinlenme + yedek şoför (≥ 3 kırmızı ya da ≥ 6 uyarı), 3 şoför değişimi (≥ 5 kırmızı, ≥ 2 mikro
+        uyku ya da 4.5 saat). HUD kutusunun rengi kademeye göre değişir. CSV'de `vardiya_kademe` sütunu var (eski
+        kayıtlar kademe 3 sayılır). Karne/panelde "şoför değişimi" yalnızca kademe 3'te EVET
+  - [x] **Önlem planı** (`report.action_plan`): yüksek riskli an, mikro uyku saat dilimi, nota göre mola/vardiya
+        planı, öneri kademesi, sonraki sürüş aksiyonları. PDF'in yeni 2. sayfası (rapor artık 3 sayfa) ve filo
+        panelinde oturum detayı
+  - [x] Testler: 102 test (sabit frekans, kademeler, mikro uyku → kademe 3, konuşmanın susması ve tekrar sınırı,
+        önlem planı, eski kayıt uyumu)
+- [ ] Kullanıcı: yeni alarm seslerini ve göz açılınca konuşmanın susmasını kamerayla dinleme
+- Not (vardiya değişiminde yeni şoför): Yüz tanıma yok. Profil `run_system(ad)` başında adla yüklenir; oturum
+  ortasında şoför değişirse sistem bunu anlamaz ve eski şoförün EAR/MAR bazalıyla devam eder (R yalnızca pozu
+  yeniler). Doğru kullanım: Q ile oturumu kapat (eski şoförün CSV ve PDF'i ayrı kalır), yeni şoför için
+  `run_phase1(yeni_ad)` (ilk kez) ve `run_system(yeni_ad)`. Profiller ve kayıtlar ada göre ayrıdır, birbirine karışmaz
 - Not: Notebook'taki Faz 4 açıklama metninde eski mesaj yazıyor. Notebook'ta kullanıcının kaydedilmemiş
   çıktıları olduğu için ona dokunulmadı.
 
 ## Şu An Neredeyiz?
 
-Tüm fazlar tamamlandı (Faz 9: ses ve uyarı iyileştirmeleri, 23.12 gece). 96 test geçiyor.
+Tüm fazlar tamamlandı (Faz 9: ses ve uyarı iyileştirmeleri, 23.12 gece). 102 test geçiyor.
 Projede yazılı olup yapılmamış görev kalmadı (README "Gelecek Çalışmalar" kapsam dışı fikirlerdir).
 
 ## Kamera / Ses Testleri (23.12.2026 akşam, kullanıcı)

@@ -47,7 +47,7 @@ Kamera ─► Ön İşleme ─► Yüz Ağı ─► Öznitelikler ─► Kişise
 | Karar | `src/alerts.py` | Sarı/kırmızı uyarılar, ses, vardiya değişimi önerisi |
 | Kayıt | `src/session_log.py` | `logs/surus_<sürücü>_<tarih>.csv` |
 | Rapor | `src/report.py` | Güvenlik karnesi ve zaman grafikleri |
-| PDF rapor | `src/pdf_report.py` | 2 sayfalık PDF Sürücü Güvenlik Raporu (matplotlib `PdfPages`, ek paket yok) |
+| PDF rapor | `src/pdf_report.py` | 3 sayfalık PDF Sürücü Güvenlik Raporu (matplotlib `PdfPages`, ek paket yok) |
 | Doğrulama | `src/evaluation.py` | `G` etiketlerinden mikro uyku TP/FP/FN, duyarlılık, kesinlik, gecikme, yanlış alarm/dk |
 | Filo verisi | `src/fleet.py`, `src/dashboard_charts.py` | Tüm oturumların karnesi, süzgeçler, saatlik risk; panel grafikleri |
 | Filo paneli | `dashboard.py` | Streamlit yönetici arayüzü (yalnızca sunum; hesaplar `src/fleet.py`'de) |
@@ -176,9 +176,13 @@ oturum başında bir kez hazırlanır (~0.3 sn). Kurulu değilse pyttsx3 sesine 
 
 | Aşama | Ne zaman | Ses |
 |---|---|---|
-| 1 | Mikro uyku başladı (göz ≥ 1.5 sn kapalı) | Orta şiddet (genlik 0.35), aralıklı 3'lü bip (1800/1200 Hz) + sesli mesaj |
-| 2 | +1.5 sn sonra hâlâ kapalı | Yüksek şiddet (0.70), daha tiz (2400 Hz), ardışık sık bip |
-| 3 | +3 sn sonra hâlâ kapalı | En yüksek şiddet (1.0), aralıksız siren (2000–3200 Hz) |
+| 1 | Mikro uyku başladı (göz ≥ 1.5 sn kapalı) | Orta şiddet (genlik 0.40), 200 ms bip / 600 ms ara + sesli mesaj |
+| 2 | +1.5 sn sonra hâlâ kapalı | Yüksek şiddet (0.70), 150 ms bip / 150 ms ara |
+| 3 | +3 sn sonra hâlâ kapalı | En yüksek şiddet (1.0), aralıksız düz ton |
+
+Üç aşamada da aynı sabit frekanslı (2000 Hz) kokpit bip tonu kullanılır, siren dalgalanması yoktur. Aşama
+arttıkça şiddet artar ve bipler arasındaki ara kısalır. Aynı sesli mesaj 20 sn içinde tekrar okunmaz. Gözler
+açılınca ya da uyarı seviyesi düşünce bekleyen ve süren konuşma kesilir.
 
 `winsound.Beep` ses şiddetini değiştiremediği için alarm sesleri `numpy` + `wave` ile bellekte WAV olarak üretilir.
 Python, bellekteki sesi eşzamansız çalamadığından WAV'lar bir kez geçici klasöre yazılır.
@@ -187,8 +191,17 @@ Gözler açılınca, `R` ya da `Q` ile `SND_PURGE` sesi hemen keser. Bu çağrı
 böylece kamera görüntüsü takılmaz. Yüz kameradan kaybolursa (baş düşmüş
 olabilir) süren alarm kesilmez. Aşama arttıkça ekran kenarlığı da kalınlaşır.
 
-**Şoför Vardiya Değişimi Önerisi**, şu koşullardan biri oluşunca verilir:
-kesintisiz sürüş **≥ 4.5 saat** (AB sürüş süresi sınırı) **veya** son 10 dk'da **≥ 3 kırmızı** **veya** **≥ 6 toplam** uyarı.
+**Kademeli vardiya önerisi:** İki şoförlü şehirlerarası otobüste vardiya saatleri bellidir, anında değişim her
+zaman mümkün değildir. Bu yüzden öneri, son 10 dk'daki uyarılara göre kademelenir:
+
+| Kademe | Koşul (son 10 dk) | Öneri |
+|---|---|---|
+| 1 | ≥ 2 kırmızı veya ≥ 3 uyarı | "Kısa mola / sürücü takibi önerilir" |
+| 2 | ≥ 3 kırmızı veya ≥ 6 uyarı | "İlk güvenli durakta dinlenme ve yedek şoför hazırlığı önerilir" |
+| 3 | ≥ 5 kırmızı, ≥ 2 mikro uyku veya kesintisiz sürüş ≥ 4.5 saat | "Şoför değişimi önerilir" |
+
+Kademe yükselince öneri hemen duyurulur. Kademe CSV'de `vardiya_kademe` sütununa yazılır. Karnedeki
+"şoför değişimi önerildi" bilgisi yalnızca kademe 3'te EVET olur.
 Demo için bu değerler `config.py` ya da notebook'taki `DEMO = True` ile küçültülür.
 
 ### Sürücü Güvenlik Karnesi (100 üzerinden)
@@ -268,7 +281,10 @@ Oturum bitince `logs/surus_<sürücü>_<tarih>_rapor.pdf` oluşturulur:
 
 - **Sayfa 1:** sürücü, oturum zamanı ve süresi; 100 üzerinden puan ve not (A–D); olay özeti (mikro uyku, esneme,
   dikkat dağınıklığı, kırmızı/sarı uyarı, yüz görülemeyen süre, ortalama FPS, vardiya önerisi); puan dökümü; öneriler.
-- **Sayfa 2:** zaman grafikleri: yorgunluk ve dikkat skorları ile uyarı anları, PERCLOS/EAR ile mikro uyku ve
+- **Sayfa 2:** ileriye yönelik önlem planı: yüksek riskli an özeti (en yüksek skor anı, en yoğun dakika),
+  mikro uykuların görüldüğü saat dilimi, nota göre mola/vardiya planı, öneri kademesi, bir sonraki sürüş için
+  aksiyonlar. Aynı plan filo panelinde oturum detayında da görünür.
+- **Sayfa 3:** zaman grafikleri: yorgunluk ve dikkat skorları ile uyarı anları, PERCLOS/EAR ile mikro uyku ve
   esneme işaretleri, baş açıları ile dikkat olayları.
 
 ### Filo / Yönetici Paneli (Streamlit)
@@ -316,7 +332,7 @@ Başka bir kayıt klasörü için: `KDS_LOG_DIR=yol/logs streamlit run dashboard
 
 ## Testler
 
-Kamera gerektirmeyen **96 test** vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
+Kamera gerektirmeyen **102 test** vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
 
 - **Algoritma:** uyanık sürücü, göz kırpma, mikro uyku, esneme ve konuşma, baş düşmesi, ayna kontrolü, uzun yana
   veya aşağı bakış, kişiselleştirme, poz kalibrasyonu.
