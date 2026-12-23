@@ -1,14 +1,22 @@
 """
-alerts.py — Faz 4: seviye bazlı uyarılar ve Şoför Vardiya Değişimi Önerisi.
+alerts.py — Faz 4: seviye bazlı uyarılar, kademeli alarm ve Şoför Vardiya Değişimi Önerisi.
 
 Müzik kullanılmaz. Yalnızca kısa, otomotiv tipi sesler:
-  SARI    : tek kısa bip            + "Lütfen yola odaklanın"
-  KIRMIZI : hızlı 3'lü alarm bip'i  + "Yorgunluk tespit edildi, mola verin"
+  SARI    : tek kısa bip            + "Lütfen yola odaklanın" / yorgunlukta "... 30 dakika içinde ... mola verin"
+  KIRMIZI : hızlı 3'lü alarm bip'i  + "Yüksek yorgunluk, en yakın güvenli yerde hemen mola verin"
+  MİKRO UYKU: kırmızı bip anında, sonra mesaj; gözler kapalı kaldıkça alarm kademeli şiddetlenir
+              (2. aşama tiz ve sık bip, 3. aşama aralıksız alarm; gözler açılınca hemen susar)
 
-Ses çıkışı bir "backend" üzerinden yapılır (Windows: winsound + pyttsx3, ayrı iş parçacığında,
-böylece kamera döngüsü donmaz). Testlerde sahte backend kullanılır.
+Ses çıkışı bir "backend" üzerinden yapılır. Gerçek backend iki ayrı iş parçacığı kullanır:
+  bip kanalı : bekleme olmadan çalar; kırmızı, bekleyen sarıyı geçersiz kılar; kademeli alarmı çalar
+  ses kanalı : sesli mesajı bip bittikten sonra okur (önce bip, sonra konuşma). Türkçe Windows sesi
+               (Microsoft Tolga, OneCore) çevrimdışı seçilir; yoksa pyttsx3 sesine düşülür.
+Böylece kamera döngüsü donmaz ve yeni bir uyarı, önceki konuşma bitene kadar beklemez.
+Testlerde sahte backend kullanılır.
 """
+import queue
 import threading
+import time
 from collections import deque
 from dataclasses import dataclass
 from typing import Optional
@@ -18,60 +26,216 @@ from . import config
 NONE, YELLOW, RED = "YOK", "SARI", "KIRMIZI"
 _RANK = {NONE: 0, YELLOW: 1, RED: 2}
 
+# Bip desenleri: (frekans Hz, süre ms). Tonlar kısa tutulur ki alarm durdurulunca en geç ~0.15 sn'de sussun.
+BEEP_PATTERNS = {
+    RED: [(1800, 150), (1200, 150)] * 3,              # 1. aşama: mevcut hızlı 3'lü alarm
+    YELLOW: [(1000, 300)],
+    NONE: [(800, 200), (800, 200)],                    # vardiya önerisi: iki orta bip
+}
+ALARM_PATTERNS = {                                     # kademeli alarmın tekrarlanan parçası
+    2: [(2400, 120), (0, 60), (2400, 120), (0, 60), (2400, 120), (0, 250)],   # tiz, sık, kısa nefesli
+    3: [(2800, 120), (2000, 120)],                     # aralıksız iki tonlu siren
+}
+
 
 class SilentBackend:
     """Ses çıkarmaz; testler ve sessiz mod için."""
     def play(self, level: str, message: Optional[str]):
         pass
 
+    def set_alarm(self, stage: int):
+        pass
+
+    def stop(self):
+        pass
+
+
+class AlarmEscalator:
+    """Kademeli alarm aşaması: 0 (yok), 1 (ilk uyarı), 2 (tiz/sık), 3 (aralıksız).
+
+    critical: True = tehlike sürüyor (gözler kapalı, mikro uyku), False = bitti (gözler açık),
+              None = bilinmiyor (yüz görünmüyor). Bilinmiyorsa alarm sürer: başı düşen bir sürücü
+              kameradan çıkabilir; bu durumda susmak en kötü seçenek olur.
+    """
+
+    def __init__(self, stage2_sec: float = None, stage3_sec: float = None):
+        self.stage2_sec = config.ALARM_STAGE2_SEC if stage2_sec is None else stage2_sec
+        self.stage3_sec = config.ALARM_STAGE3_SEC if stage3_sec is None else stage3_sec
+        self.reset()
+
+    def reset(self):
+        self._since = None
+        self.stage = 0
+
+    def update(self, t: float, critical: Optional[bool]) -> int:
+        if critical is None:
+            critical = self._since is not None
+        if not critical:
+            self.reset()
+            return 0
+        if self._since is None:
+            self._since = t
+        d = t - self._since
+        self.stage = 3 if d >= self.stage3_sec else 2 if d >= self.stage2_sec else 1
+        return self.stage
+
+
+def _find_tts(language: str = None):
+    """Verilen dildeki Windows sesiyle konuşan bir fonksiyon döndürür; yoksa None.
+
+    Microsoft Tolga gibi yeni sesler yalnızca OneCore kataloğundadır, pyttsx3 (SAPI5) bunları görmez.
+    SAPI'ye OneCore kataloğu verilerek aynı ses ek paket ve internet olmadan kullanılır.
+    """
+    language = language or config.TTS_LANGUAGE
+    lcid = {"tr-TR": "41f"}.get(language, "")
+    try:
+        import comtypes.client as cc
+        voice = cc.CreateObject("SAPI.SpVoice")
+        for category in (r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices",
+                         r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices"):
+            cat = cc.CreateObject("SAPI.SpObjectTokenCategory")
+            try:
+                cat.SetId(category, False)
+            except Exception:
+                continue
+            tokens = cat.EnumerateTokens()
+            for i in range(tokens.Count):
+                tok = tokens.Item(i)
+                langs = tok.GetAttribute("Language").lower().split(";")
+                if lcid and lcid in [l.lstrip("0") for l in langs]:
+                    voice.Voice = tok
+                    voice.Rate = config.TTS_RATE
+                    # 1 = eşzamansız, 2 = önceki konuşmayı kes (yeni uyarı eskisini beklemez)
+                    return lambda text: voice.Speak(text, 1 | 2), tok.GetDescription()
+    except Exception:
+        pass
+    return None, None
+
+
+def _pyttsx3_tts():
+    import pyttsx3
+    engine = pyttsx3.init()
+    engine.setProperty("rate", 175)
+    for v in engine.getProperty("voices"):      # SAPI5'te Türkçe ses varsa onu seç
+        if any("tr" in str(lang).lower() for lang in (v.languages or [])) or "turk" in v.name.lower():
+            engine.setProperty("voice", v.id)
+            break
+
+    def speak(text):
+        engine.say(text)
+        engine.runAndWait()
+    return speak, "pyttsx3"
+
 
 class SoundBackend:
-    """winsound ile bip, pyttsx3 ile kısa sesli mesaj. Eksik kütüphanede sessizce düşer."""
+    """winsound ile bip ve kademeli alarm, Türkçe Windows sesiyle kısa sesli mesaj.
+
+    Eksik kütüphanede sessizce düşer; ses hatası izlemeyi asla durdurmaz.
+    """
 
     def __init__(self, voice: bool = config.ALERT_VOICE_ENABLED):
         self.voice = voice
-        self._busy = threading.Lock()
+        self.voice_name = None
         try:
             import winsound
             self._winsound = winsound
         except ImportError:
             self._winsound = None
+        self._oneshot = None                     # (seviye, mesaj) — çalınmayı bekleyen tek seferlik uyarı
+        self._stage = 0                          # kademeli alarm aşaması (2-3 sürekli çalar)
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self._closed = False
+        self._speech = queue.Queue(maxsize=1)
+        threading.Thread(target=self._beep_loop, daemon=True).start()
+        if voice:
+            threading.Thread(target=self._voice_loop, daemon=True).start()
 
+    # ---- dış arayüz (kamera döngüsünden çağrılır, hiç beklemez) ----
     def play(self, level: str, message: Optional[str]):
-        if self._busy.locked():          # önceki ses bitmeden yenisini başlatma
-            return
-        threading.Thread(target=self._worker, args=(level, message), daemon=True).start()
+        with self._lock:
+            pending = self._oneshot
+            # Kırmızı her zaman öne geçer; daha düşük seviye bekleyen kırmızıyı silmez
+            if pending is None or _RANK.get(level, 0) >= _RANK.get(pending[0], 0):
+                self._oneshot = (level, message)
+        self._wake.set()
 
-    def _worker(self, level, message):
-        with self._busy:
+    def set_alarm(self, stage: int):
+        self._stage = stage
+        self._wake.set()
+
+    def stop(self):
+        self._stage = 0
+        self._closed = True
+        self._wake.set()
+
+    # ---- iş parçacıkları ----
+    def _tone(self, freq, ms):
+        if freq <= 0:
+            time.sleep(ms / 1000)
+        elif self._winsound is None:
+            print("\a", end="", flush=True)
+            time.sleep(ms / 1000)
+        else:
+            self._winsound.Beep(freq, ms)
+
+    def _beep_loop(self):
+        while not self._closed:
             try:
-                self._beep(level)
-                if self.voice and message:
-                    self._speak(message)
-            except Exception as e:      # ses hatası sürüşü izlemeyi asla durdurmamalı
+                with self._lock:
+                    item, self._oneshot = self._oneshot, None
+                if item:
+                    level, message = item
+                    for f, ms in BEEP_PATTERNS.get(level, BEEP_PATTERNS[NONE]):
+                        self._tone(f, ms)
+                    if self.voice and message:
+                        self._say(message)       # bip bitti → şimdi konuş
+                elif self._stage >= 2:
+                    stage = self._stage
+                    for f, ms in ALARM_PATTERNS[min(stage, 3)]:
+                        if self._stage != stage or self._oneshot:
+                            break                # gözler açıldı / aşama değişti → hemen bırak
+                        self._tone(f, ms)
+                else:
+                    self._wake.wait(0.5)
+                    self._wake.clear()
+            except Exception as e:               # ses hatası sürüşü izlemeyi asla durdurmamalı
                 print("Ses uyarısı çalınamadı:", e)
+                time.sleep(0.5)
 
-    def _beep(self, level):
-        if self._winsound is None:
-            print("\a", end="")
-            return
-        if level == RED:
-            for _ in range(3):
-                self._winsound.Beep(1800, 150)
-                self._winsound.Beep(1200, 150)
-        elif level == YELLOW:
-            self._winsound.Beep(1000, 300)
-        else:                            # vardiya önerisi: iki orta bip
-            self._winsound.Beep(800, 200)
-            self._winsound.Beep(800, 200)
+    def _say(self, text):
+        try:
+            self._speech.get_nowait()            # okunmamış eski mesaj varsa yenisi geçer
+        except queue.Empty:
+            pass
+        try:
+            self._speech.put_nowait(text)
+        except queue.Full:
+            pass
 
-    def _speak(self, text):
-        import pyttsx3
-        engine = pyttsx3.init()
-        engine.setProperty("rate", 175)
-        engine.say(text)
-        engine.runAndWait()
-        engine.stop()
+    def _voice_loop(self):
+        # COM nesnesi kullanıldığı iş parçacığında kurulur; bir kez kurulup ısıtılır (ilk mesaj gecikmez)
+        try:
+            import comtypes
+            comtypes.CoInitialize()
+        except Exception:
+            pass
+        speak, self.voice_name = _find_tts()
+        if speak is None:
+            try:
+                speak, self.voice_name = _pyttsx3_tts()
+            except Exception as e:
+                print("Sesli mesaj kullanılamıyor (yalnızca bip):", e)
+                return
+        while not self._closed:
+            try:
+                text = self._speech.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            try:
+                speak(text)
+            except Exception as e:
+                print("Sesli mesaj okunamadı:", e)
 
 
 @dataclass
@@ -87,6 +251,7 @@ class AlertDecision:
     fired: bool                      # Bu karede ses/uyarı tetiklendi mi
     shift: Optional[ShiftAdvice]     # Vardiya önerisi (varsa)
     shift_fired: bool = False
+    alarm_stage: int = 0             # kademeli alarm aşaması (0 yok, 1–3)
 
 
 class ShiftAdvisor:
@@ -138,6 +303,7 @@ class AlertManager:
             backend = SoundBackend() if config.ALERT_SOUND_ENABLED else SilentBackend()
         self.backend = backend
         self.advisor = ShiftAdvisor()
+        self.escalator = AlarmEscalator()
         self.reset()
 
     def reset(self):
@@ -145,6 +311,12 @@ class AlertManager:
         self._last_fire = {}         # seviye → son uyarı zamanı
         self.advisor.reset()
         self.counts = {YELLOW: 0, RED: 0}
+        self.escalator.reset()
+        if getattr(self, "_alarm_stage", 0):     # R tuşu: süren alarm susar
+            set_alarm = getattr(self.backend, "set_alarm", None)
+            if set_alarm:
+                set_alarm(0)
+        self._alarm_stage = 0
 
     @staticmethod
     def classify(fatigue, attention, face_lost_sec: float = 0.0):
@@ -154,11 +326,15 @@ class AlertManager:
         f = fatigue.level if fatigue else "DUSUK"
         a = attention.level if attention else "DUSUK"
         a_event = bool(attention and attention.event_active)
+        if getattr(fatigue, "microsleep", False):
+            return RED, config.ALERT_MSG_MICROSLEEP
         if f == "YUKSEK":
             return RED, config.ALERT_MSG_RED
         if a == "YUKSEK":
             return RED, config.ALERT_MSG_RED_ATTENTION
-        if f == "ORTA" or a_event or a == "ORTA":
+        if f == "ORTA":
+            return YELLOW, config.ALERT_MSG_YELLOW_FATIGUE
+        if a_event or a == "ORTA":
             return YELLOW, config.ALERT_MSG_YELLOW
         return NONE, None
 
@@ -173,7 +349,8 @@ class AlertManager:
         new_microsleep = bool(getattr(fatigue, "new_microsleep", False))
         # Yüz kaybı da kendi süre şartıyla (3 sn) doğrulandığı için ek bekleme yok
         face_lost = face_lost_sec >= config.FACE_LOST_ALERT_SEC
-        held = level != NONE and (microsleep or face_lost or t - self._cand_since >= config.ALERT_HOLD_SEC)
+        hold = config.ALERT_HOLD_RED_SEC if level == RED else config.ALERT_HOLD_SEC
+        held = level != NONE and (microsleep or face_lost or t - self._cand_since >= hold)
 
         fired = False
         if held:
@@ -187,8 +364,26 @@ class AlertManager:
                 self.advisor.register(t, level)
                 self.backend.play(level, message)
 
+        # Kademeli alarm: gözler kapalı kaldıkça şiddetlenir, açılınca hemen susar.
+        # Yüz görünmüyorsa (fatigue yok) durum bilinmez → süren alarm kesilmez.
+        critical = microsleep if fatigue is not None else None
+        stage = self.escalator.update(t, critical)
+        if stage != self._alarm_stage:
+            self._alarm_stage = stage
+            set_alarm = getattr(self.backend, "set_alarm", None)
+            if set_alarm:
+                set_alarm(stage)
+
         shift, shift_due = self.advisor.update(t)
         if shift_due:
             self.backend.play(NONE, shift.message)
         return AlertDecision(level if held else NONE, message if held else None,
-                             fired, shift, shift_due)
+                             fired, shift, shift_due, stage)
+
+    def stop(self):
+        """Oturum sonu / Q: süren alarmı hemen susturur."""
+        self.escalator.reset()
+        self._alarm_stage = 0
+        stop = getattr(self.backend, "stop", None)
+        if stop:
+            stop()

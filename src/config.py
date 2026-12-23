@@ -125,14 +125,29 @@ DISTRACT_RED = 65.0
 # FAZ 4 — Uyarılar ve Şoför Vardiya Değişimi Önerisi
 # (müzik YOK: yalnızca kısa otomotiv tipi bip/alarm + kısa sesli mesaj)
 # ---------------------------------------------------------------
-ALERT_HOLD_SEC = 1.5             # Seviye bu süre kesintisiz sürerse uyarı verilir (titremeyi önler)
+ALERT_HOLD_SEC = 1.5             # Sarı seviye bu süre kesintisiz sürerse uyarı verilir (titremeyi önler)
+ALERT_HOLD_RED_SEC = 0.75        # Kırmızı için daha kısa bekleme: skor zaten 60 sn'lik PERCLOS'a dayanır,
+                                 # tekrarı cooldown sınırlar; kırmızıda her saniye önemli
+                                 # (mikro uyku ve yüz kaybı hiç beklemez, kendi süre şartları vardır)
 ALERT_YELLOW_COOLDOWN_SEC = 12.0 # Aynı seviyedeki sarı uyarı tekrarı arası
 ALERT_RED_COOLDOWN_SEC = 6.0     # Kırmızı uyarı tekrarı arası
 ALERT_SOUND_ENABLED = True       # False: sessiz mod (yalnızca ekran/log)
 ALERT_VOICE_ENABLED = True       # False: yalnızca bip, konuşma yok
+TTS_LANGUAGE = "tr-TR"           # Sesli mesaj dili: önce bu dildeki Windows sesi (ör. Microsoft Tolga) seçilir
+TTS_RATE = 1                     # SAPI konuşma hızı (−10…10); pyttsx3'e düşülürse 175 kelime/dk
 
-ALERT_MSG_YELLOW = "Lütfen yola odaklanın"
-ALERT_MSG_RED = "Yorgunluk tespit edildi, mola verin"
+# Kademeli alarm (mikro uyku sürdükçe, yani gözler kapalı kaldıkça şiddetlenir)
+#   1. aşama: mikro uyku anında kısa kırmızı bip serisi + sesli mesaj
+#   2. aşama: ALARM_STAGE2_SEC sonra hâlâ kapalıysa daha tiz ve sık bip
+#   3. aşama: ALARM_STAGE3_SEC sonra hâlâ kapalıysa aralıksız alarm; gözler açılınca hemen durur
+ALARM_STAGE2_SEC = 1.5           # mikro uyku başlangıcından itibaren (göz toplam ~3 sn kapalı)
+ALARM_STAGE3_SEC = 3.0           # (göz toplam ~4.5 sn kapalı)
+
+ALERT_MSG_YELLOW = "Lütfen yola odaklanın"                    # dikkat dağınıklığı (sarı)
+# Yorgunlukta seviyeye göre yönlendirici mesajlar (yalnızca "mola verin" yerine ne zaman/nerede)
+ALERT_MSG_YELLOW_FATIGUE = "Yorgunluk tespit edildi, en geç 30 dakika içinde en yakın güvenli yerde mola verin"
+ALERT_MSG_RED = "Yüksek yorgunluk, en yakın güvenli yerde hemen mola verin"
+ALERT_MSG_MICROSLEEP = "Uyuklama tespit edildi, gözlerinizi açın ve ilk güvenli yerde durun"
 ALERT_MSG_RED_ATTENTION = "Tehlikeli dikkat dağınıklığı, yola odaklanın"
 ALERT_MSG_FACE_LOST = "Yüz algılanamıyor, lütfen yola bakın"
 FACE_LOST_ALERT_SEC = 3.0        # Yüz bu kadar kesintisiz görülemezse sarı uyarı
