@@ -64,25 +64,22 @@ def _silence(ms: float) -> np.ndarray:
 def alarm_samples(stage: int, gain: float = None) -> np.ndarray:
     """Kademeli alarmın döngüde tekrarlanan bir periyodu (−1…1 aralığında örnekler).
 
-    1: orta şiddet, normal frekans, aralıklı 3'lü bip (1800/1200 Hz) + 0.5 sn ara
-    2: yüksek şiddet, daha tiz (2400 Hz), sık ve ardışık bip, kısa ara
-    3: en yüksek şiddet, aralıksız siren (2000↔3200 Hz frekans taraması), hiç sessizlik yok
+    Üç aşamada da aynı sabit frekanslı, ciddi kokpit bip tonu (config.ALARM_FREQ_HZ); frekans dalgalanmaz.
+    Aşama arttıkça hem şiddet (genlik) artar hem de bipler arası ara kısalır:
+    1: genlik 0.40, 200 ms bip / 600 ms ara      2: genlik 0.70, 150 ms bip / 150 ms ara
+    3: genlik 1.0, aralıksız düz ton (döngüde dikişsiz)
     """
     stage = min(max(stage, 1), 3)
     gain = config.ALARM_GAIN[stage] if gain is None else gain
-    if stage == 1:
-        parts = [_tone(f, 150, gain) for f in (1800, 1200) * 3] + [_silence(500)]
-    elif stage == 2:
-        parts = sum(([_tone(2400, 90, gain), _silence(30)] for _ in range(6)), []) + [_silence(80)]
+    f = config.ALARM_FREQ_HZ
+    if stage in config.ALARM_BEEP_MS:
+        on, off = config.ALARM_BEEP_MS[stage]
+        parts = [_tone(f, on, gain), _silence(off)]
     else:
-        # Sürekli faz ile frekans taraması: bir periyot 0.5 sn, başı ve sonu aynı fazda → dikişsiz döngü
+        # Tam tur sayısında 0.5 sn'lik sürekli ton: başı ve sonu aynı fazda → döngüde tık/boşluk yok
         n = int(SAMPLE_RATE * 0.5)
-        t = np.arange(n) / SAMPLE_RATE
-        freq = 2600 + 600 * np.sin(2 * np.pi * 2 * t)          # 2000–3200 Hz, saniyede 4 dalga
-        phase = 2 * np.pi * np.cumsum(freq) / SAMPLE_RATE
-        cycles = np.round(phase[-1] / (2 * np.pi))
-        phase *= cycles * 2 * np.pi / phase[-1]                 # tam tur sayısına oturt
-        parts = [gain * np.sin(phase)]
+        cycles = round(f * n / SAMPLE_RATE)
+        parts = [gain * np.sin(2 * np.pi * cycles * np.arange(n) / n)]
     return np.concatenate(parts)
 
 
@@ -165,8 +162,9 @@ def _find_tts(language: str = None):
                 if lcid and lcid in [l.lstrip("0") for l in langs]:
                     voice.Voice = tok
                     voice.Rate = config.TTS_RATE
-                    # 1 = eşzamansız, 2 = önceki konuşmayı kes (yeni uyarı eskisini beklemez)
-                    return lambda text: voice.Speak(text, 1 | 2), tok.GetDescription()
+                    # 1 = eşzamansız, 2 = önceki konuşmayı kes (yeni uyarı eskisini beklemez);
+                    # boş metin = yalnızca kes (gözler açılınca)
+                    return lambda text: voice.Speak(text or "", 1 | 2), tok.GetDescription()
     except Exception:
         pass
     return None, None
@@ -182,6 +180,8 @@ def _pyttsx3_tts():
             break
 
     def speak(text):
+        if not text:                             # pyttsx3 konuşmayı kesemez; yalnızca yenisini okumaz
+            return
         engine.say(text)
         engine.runAndWait()
     return speak, "pyttsx3"
@@ -210,6 +210,7 @@ class SoundBackend:
         self._wake = threading.Event()
         self._closed = False
         self._speech = queue.Queue(maxsize=1)
+        self._spoken = {}                        # mesaj → son okunma zamanı (tekrar sınırı)
         threading.Thread(target=self._beep_loop, daemon=True).start()
         if voice:
             threading.Thread(target=self._voice_loop, daemon=True).start()
@@ -249,8 +250,20 @@ class SoundBackend:
             except Exception as e:               # ses hatası izlemeyi durdurmaz
                 print("Alarm sesi çalınamadı:", e)
 
+    def silence_voice(self):
+        """Gözler açıldı / uyarı seviyesi düştü: bekleyen mesajı sil, süren konuşmayı kes."""
+        try:
+            self._speech.get_nowait()
+        except queue.Empty:
+            pass
+        try:
+            self._speech.put_nowait(None)        # None → ses iş parçacığı konuşmayı keser
+        except queue.Full:
+            pass
+
     def stop(self):
         self.set_alarm(0)
+        self.silence_voice()
         self._closed = True
         self._wake.set()
 
@@ -303,6 +316,11 @@ class SoundBackend:
                 time.sleep(0.5)
 
     def _say(self, text):
+        now = time.monotonic()
+        last = self._spoken.get(text)
+        if last is not None and now - last < config.VOICE_REPEAT_SEC:
+            return                               # aynı mesaj az önce okundu: tekrar etme (bip yeter)
+        self._spoken[text] = now
         try:
             self._speech.get_nowait()            # okunmamış eski mesaj varsa yenisi geçer
         except queue.Empty:
@@ -326,10 +344,12 @@ class SoundBackend:
             except Exception as e:
                 print("Sesli mesaj kullanılamıyor (yalnızca bip):", e)
                 return
-        while not self._closed:
+        while True:
             try:
                 text = self._speech.get(timeout=0.5)
             except queue.Empty:
+                if self._closed:
+                    return
                 continue
             try:
                 speak(text)
@@ -340,7 +360,12 @@ class SoundBackend:
 @dataclass
 class ShiftAdvice:
     reason: str
-    message: str = config.ALERT_MSG_SHIFT
+    tier: int = 3                    # 1 kısa mola/takip · 2 dinlenme + yedek şoför · 3 şoför değişimi
+    message: str = ""
+
+    def __post_init__(self):
+        if not self.message:
+            self.message = config.ALERT_MSG_SHIFT_TIER[self.tier]
 
 
 @dataclass
@@ -354,19 +379,20 @@ class AlertDecision:
 
 
 class ShiftAdvisor:
-    """Süre ve tekrarlayan uyarılara bakarak şoför değişimi önerir."""
+    """Süre ve tekrarlayan uyarılara bakarak kademeli öneri verir (mola → yedek şoför → değişim)."""
 
     def __init__(self):
         self.reset()
 
     def reset(self, t0: Optional[float] = None):
         self._t0 = t0
-        self._alerts = deque()       # (t, seviye)
+        self._alerts = deque()       # (t, seviye, mikro uyku mu)
         self._last_advice_t = None
+        self._last_tier = 0
         self.advice = None
 
-    def register(self, t: float, level: str):
-        self._alerts.append((t, level))
+    def register(self, t: float, level: str, microsleep: bool = False):
+        self._alerts.append((t, level, microsleep))
 
     def update(self, t: float):
         """(öneri, bu karede yeniden duyurulsun mu) döndürür."""
@@ -374,23 +400,36 @@ class ShiftAdvisor:
             self._t0 = t
         while self._alerts and self._alerts[0][0] < t - config.SHIFT_WINDOW_SEC:
             self._alerts.popleft()
-        reds = sum(1 for _, lv in self._alerts if lv == RED)
+        reds = sum(1 for _, lv, _ in self._alerts if lv == RED)
+        sleeps = sum(1 for _, _, ms in self._alerts if ms)
         total = len(self._alerts)
         drive = t - self._t0
+        win = f"Son {config.SHIFT_WINDOW_SEC / 60:.0f} dk içinde"
 
-        reason = None
+        tier, reason = 0, None
         if drive >= config.SHIFT_MAX_DRIVE_SEC:
-            reason = f"Kesintisiz sürüş {drive / 60:.0f} dk (sınır {config.SHIFT_MAX_DRIVE_SEC / 60:.0f} dk)"
+            tier, reason = 3, f"Kesintisiz sürüş {drive / 60:.0f} dk (sınır {config.SHIFT_MAX_DRIVE_SEC / 60:.0f} dk)"
+        elif sleeps >= config.SHIFT_TIER3_MICROSLEEP:
+            tier, reason = 3, f"{win} {sleeps} mikro uyku"
+        elif reds >= config.SHIFT_TIER3_RED:
+            tier, reason = 3, f"{win} {reds} kırmızı uyarı"
         elif reds >= config.SHIFT_RED_COUNT:
-            reason = f"Son {config.SHIFT_WINDOW_SEC / 60:.0f} dk içinde {reds} kırmızı uyarı"
+            tier, reason = 2, f"{win} {reds} kırmızı uyarı"
         elif total >= config.SHIFT_ALERT_COUNT:
-            reason = f"Son {config.SHIFT_WINDOW_SEC / 60:.0f} dk içinde {total} uyarı"
+            tier, reason = 2, f"{win} {total} uyarı"
+        elif reds >= config.SHIFT_TIER1_RED:
+            tier, reason = 1, f"{win} {reds} kırmızı uyarı"
+        elif total >= config.SHIFT_TIER1_TOTAL:
+            tier, reason = 1, f"{win} {total} uyarı"
 
         if reason is None:
-            self.advice = None
+            self.advice, self._last_tier = None, 0
             return None, False
-        self.advice = ShiftAdvice(reason)
-        due = self._last_advice_t is None or t - self._last_advice_t >= config.SHIFT_REPEAT_SEC
+        self.advice = ShiftAdvice(reason, tier)
+        # Kademe yükselince hemen, aynı kademede SHIFT_REPEAT_SEC aralıkla duyurulur
+        due = (tier > self._last_tier or self._last_advice_t is None
+               or t - self._last_advice_t >= config.SHIFT_REPEAT_SEC)
+        self._last_tier = tier
         if due:
             self._last_advice_t = t
         return self.advice, due
@@ -410,6 +449,7 @@ class AlertManager:
         self._last_fire = {}         # seviye → son uyarı zamanı
         self.advisor.reset()
         self.counts = {YELLOW: 0, RED: 0}
+        self._shown = NONE
         self.escalator.reset()
         if getattr(self, "_alarm_stage", 0):     # R tuşu: süren alarm susar
             set_alarm = getattr(self.backend, "set_alarm", None)
@@ -456,6 +496,8 @@ class AlertManager:
         critical = microsleep if fatigue is not None else None
         stage = self.escalator.update(t, critical)
         if stage != self._alarm_stage:
+            if stage == 0:
+                self._silence_voice()            # gözler açıldı: mesaj da susar
             self._alarm_stage = stage
             set_alarm = getattr(self.backend, "set_alarm", None)
             if set_alarm:
@@ -470,14 +512,24 @@ class AlertManager:
                 self._last_fire[level] = t
                 fired = True
                 self.counts[level] += 1
-                self.advisor.register(t, level)
+                self.advisor.register(t, level, microsleep=new_microsleep)
                 self.backend.play(level, message)
+
+        shown = level if held else NONE
+        if _RANK[shown] < _RANK[self._shown]:
+            self._silence_voice()                # uyarı seviyesi düştü: süren/bekleyen mesaj susar
+        self._shown = shown
 
         shift, shift_due = self.advisor.update(t)
         if shift_due:
             self.backend.play(NONE, shift.message)
-        return AlertDecision(level if held else NONE, message if held else None,
+        return AlertDecision(shown, message if held else None,
                              fired, shift, shift_due, stage)
+
+    def _silence_voice(self):
+        silence = getattr(self.backend, "silence_voice", None)
+        if silence:
+            silence()
 
     def stop(self):
         """Oturum sonu / Q: süren alarmı hemen susturur."""

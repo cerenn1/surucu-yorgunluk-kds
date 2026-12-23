@@ -137,14 +137,17 @@ TTS_LANGUAGE = "tr-TR"           # Sesli mesaj dili: önce bu dildeki Windows se
 TTS_RATE = 1                     # SAPI konuşma hızı (−10…10); pyttsx3'e düşülürse 175 kelime/dk
 
 # Kademeli alarm (mikro uyku sürdükçe, yani gözler kapalı kaldıkça şiddetlenir)
-#   1. aşama: mikro uyku anında kısa kırmızı bip serisi + sesli mesaj
-#   2. aşama: ALARM_STAGE2_SEC sonra hâlâ kapalıysa daha tiz ve sık bip
-#   3. aşama: ALARM_STAGE3_SEC sonra hâlâ kapalıysa aralıksız alarm; gözler açılınca hemen durur
+#   1. aşama: mikro uyku anında orta şiddette aralıklı bip + sesli mesaj
+#   2. aşama: ALARM_STAGE2_SEC sonra hâlâ kapalıysa daha yüksek ve sık bip
+#   3. aşama: ALARM_STAGE3_SEC sonra hâlâ kapalıysa en yüksek şiddette aralıksız düz ton; gözler açılınca durur
 ALARM_STAGE2_SEC = 1.5           # mikro uyku başlangıcından itibaren (göz toplam ~3 sn kapalı)
 ALARM_STAGE3_SEC = 3.0           # (göz toplam ~4.5 sn kapalı)
 # Aşama başına ses şiddeti (WAV genliği, 0–1; sistem ses düzeyine göre bağıldır) — winsound.Beep şiddeti
 # değiştiremediği için alarm numpy ile bellekte WAV olarak üretilir ve PlaySound ile döngüde çalınır
-ALARM_GAIN = {1: 0.35, 2: 0.70, 3: 1.0}
+ALARM_GAIN = {1: 0.40, 2: 0.70, 3: 1.0}
+ALARM_FREQ_HZ = 2000             # Üç aşamada da sabit, tek frekanslı kokpit bip tonu (siren dalgalanması yok)
+ALARM_BEEP_MS = {1: (200, 600), 2: (150, 150)}   # (bip, ara) ms — aşama arttıkça ara kısalır; 3: aralıksız
+VOICE_REPEAT_SEC = 20.0          # Aynı sesli mesaj bu süre içinde tekrar okunmaz (bip yine çalar)
 
 ALERT_MSG_YELLOW = "Lütfen yola odaklanın"                    # dikkat dağınıklığı (sarı)
 # Yorgunlukta seviyeye göre yönlendirici mesajlar (yalnızca "mola verin" yerine ne zaman/nerede)
@@ -160,10 +163,19 @@ CAMERA_LOST_SEC = 3.0            # Kameradan bu kadar kare gelmezse bir kez yeni
 # Şoför vardiya değişimi önerisi — DEMO İÇİN bu değerleri küçültün (ör. SHIFT_MAX_DRIVE_SEC = 90)
 SHIFT_MAX_DRIVE_SEC = 4.5 * 3600 # Kesintisiz sürüş üst sınırı (AB mevzuatı: 4,5 saat)
 SHIFT_WINDOW_SEC = 600.0         # Tekrarlayan uyarılar için bakılan pencere (10 dk)
-SHIFT_RED_COUNT = 3              # Pencerede bu kadar kırmızı uyarı → vardiya önerisi
-SHIFT_ALERT_COUNT = 6            # Pencerede bu kadar toplam (sarı+kırmızı) uyarı → öneri
+# Kademeli öneri (pencere içindeki uyarılara göre). 2 şoförlü otobüste vardiya saatleri bellidir,
+# anında değişim her zaman mümkün değildir: değişim yalnızca kritik/tekrarlayan durumda önerilir.
+SHIFT_TIER1_RED, SHIFT_TIER1_TOTAL = 2, 3     # 1: kısa mola / sürücü takibi
+SHIFT_RED_COUNT = 3                           # 2: dinlenme + yedek şoför hazırlığı (kırmızı)
+SHIFT_ALERT_COUNT = 6                         #    ... veya toplam uyarı
+SHIFT_TIER3_RED, SHIFT_TIER3_MICROSLEEP = 5, 2   # 3: şoför değişimi (kırmızı veya mikro uyku sayısı)
 SHIFT_REPEAT_SEC = 120.0         # Öneri ekranda/seste bu aralıkla yinelenir
-ALERT_MSG_SHIFT = "Şoför değişimi önerilir"
+ALERT_MSG_SHIFT_TIER = {
+    1: "Kısa mola / sürücü takibi önerilir",
+    2: "İlk güvenli durakta dinlenme ve yedek şoför hazırlığı önerilir",
+    3: "Şoför değişimi önerilir",
+}
+ALERT_MSG_SHIFT = ALERT_MSG_SHIFT_TIER[3]
 
 # ---------------------------------------------------------------
 # FAZ 5 — Sürüş kaydı (CSV) ve Sürücü Güvenlik Karnesi

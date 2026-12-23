@@ -133,12 +133,48 @@ class TestAlerts(unittest.TestCase):
 
     def test_microsleep_fires_immediately_even_in_cooldown(self):
         drive(self.mgr, 3, fat("YUKSEK"))                     # kırmızı uyarı verildi
-        n = len(self.fake.calls)
+        reds = lambda: [c for c in self.fake.calls if c[0] == RED]
+        n = len(reds())
         ms = NS(level="YUKSEK", microsleep=True, new_microsleep=True)
         d = self.mgr.update(3.2, ms, None)                    # cooldown içinde, bekleme yok
         self.assertTrue(d.fired)
         self.assertEqual(d.level, RED)
-        self.assertEqual(len(self.fake.calls), n + 1)
+        self.assertEqual(len(reds()), n + 1)
+
+    def test_shift_advice_is_tiered(self):
+        """Az uyarıda kısa mola/takip, artan riskte yedek şoför, kritik durumda değişim önerilir."""
+        tiers, t = [], 0.0
+        for _ in range(config.SHIFT_TIER3_RED):
+            drive(self.mgr, 2, fat("YUKSEK"), t0=t)
+            d = drive(self.mgr, 7, fat("DUSUK"), t0=t + 2.1)
+            tiers.append(d.shift.tier if d.shift else 0)
+            t += 10
+        self.assertEqual(tiers[0], 0)                          # tek kırmızı: öneri yok
+        self.assertEqual(tiers[config.SHIFT_TIER1_RED - 1], 1)
+        self.assertEqual(tiers[config.SHIFT_RED_COUNT - 1], 2)
+        self.assertEqual(tiers[-1], 3)
+        self.assertEqual(d.shift.message, config.ALERT_MSG_SHIFT)
+        spoken = [c[1] for c in self.fake.calls if c[0] == NONE]
+        self.assertEqual(spoken, [config.ALERT_MSG_SHIFT_TIER[k] for k in (1, 2, 3)])   # her kademe bir kez
+
+    def test_two_microsleeps_recommend_driver_change(self):
+        for t in (0.0, 20.0):
+            self.mgr.update(t, closed_eyes(True, new=True), None)
+            self.mgr.update(t + 1, closed_eyes(False), None)
+        d = self.mgr.update(30.0, closed_eyes(False), None)
+        self.assertEqual(d.shift.tier, 3)
+        self.assertIn("mikro uyku", d.shift.reason)
+
+    def test_voice_silenced_when_eyes_open_or_level_drops(self):
+        self.fake.silenced = 0
+        self.fake.silence_voice = lambda: setattr(self.fake, "silenced", self.fake.silenced + 1)
+        self.mgr.update(0.0, closed_eyes(True, new=True), None)
+        self.mgr.update(0.5, closed_eyes(False), None)        # gözler açıldı
+        self.assertGreaterEqual(self.fake.silenced, 1)
+        n = self.fake.silenced
+        drive(self.mgr, 3, fat("ORTA"), t0=10)                 # sarı
+        drive(self.mgr, 1, fat("DUSUK"), t0=13.1)              # seviye düştü
+        self.assertGreater(self.fake.silenced, n)
 
 
     def test_microsleep_has_own_message(self):
@@ -279,8 +315,14 @@ class TestAlarmSound(unittest.TestCase):
         spec = np.abs(np.fft.rfft(y))
         return np.fft.rfftfreq(len(y), 1 / SAMPLE_RATE)[spec.argmax()]
 
-    def test_stage2_higher_pitched_than_stage1(self):
-        self.assertGreater(self.dominant_freq(2), self.dominant_freq(1))
+    def test_same_fixed_frequency_in_all_stages(self):
+        """Siren dalgalanması yok: üç aşamada da aynı sabit kokpit tonu."""
+        for s in (1, 2, 3):
+            self.assertAlmostEqual(self.dominant_freq(s), config.ALARM_FREQ_HZ, delta=30)
+        y = alarm_samples(3)                                       # 3. aşamada anlık frekans sabit
+        crossings = np.where(np.diff(np.signbit(y)))[0]
+        periods = np.diff(crossings[::2])
+        self.assertLess(periods.max() - periods.min(), 2)
 
     @staticmethod
     def on_windows(stage):
@@ -317,6 +359,20 @@ class TestAlarmSound(unittest.TestCase):
             self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate()), (1, 2, SAMPLE_RATE))
             pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2")
         self.assertGreater(np.abs(pcm).max(), 32000)               # tam şiddet
+
+
+class TestVoiceRepeat(unittest.TestCase):
+    def test_same_message_not_repeated_within_cooldown_and_silence_clears_queue(self):
+        b = SoundBackend(voice=False)
+        b.stop()                                                   # iş parçacıkları dursun, kuyruğu elle okuyalım
+        time.sleep(0.6)
+        b._say("Yorgunluk tespit edildi")
+        self.assertEqual(b._speech.get_nowait(), "Yorgunluk tespit edildi")
+        b._say("Yorgunluk tespit edildi")                          # VOICE_REPEAT_SEC içinde: okunmaz
+        self.assertTrue(b._speech.empty())
+        b._say("Başka mesaj")
+        b.silence_voice()                                          # bekleyen silinir, kesme işareti konur
+        self.assertIsNone(b._speech.get_nowait())
 
 
 class TestTurkishVoice(unittest.TestCase):
