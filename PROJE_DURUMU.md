@@ -17,7 +17,8 @@
 | 5 | CSV loglama + Sürücü Güvenlik Karnesi (Jupyter) | ✅ Tamamlandı |
 | 6 | README.md + son kod temizliği | ✅ Tamamlandı |
 | 7 | Teslim öncesi iyileştirmeler (analiz → poz kalibrasyonu, mikro uyku/esneme, hata yönetimi, performans, PDF rapor, doğrulama) | ✅ Kod + testler tamam, kamerayla deneme ve doğrulama sayıları kullanıcıda |
-| 8 | Son gün: HUD şeridi, `G` etiketleme + otomatik TP/FP/FN, Streamlit filo paneli, PDF öneri metni düzeltmesi | ✅ Kod + testler tamam, kamera/ses testleri ertelendi |
+| 8 | Son gün: HUD şeridi, `G` etiketleme + otomatik TP/FP/FN, Streamlit filo paneli, PDF öneri metni düzeltmesi | ✅ Tamamlandı, kamerayla doğrulandı |
+| 9 | Ses ve uyarı iyileştirmeleri: Türkçe ses, kademeli alarm, yönlendirici mola mesajları, gecikme | ✅ Kod + testler tamam (91 test), kamerayla dinleme kullanıcıda |
 
 ## Faz 1 — Tamamlanan Altyapı
 
@@ -126,9 +127,35 @@ Gerçek kayıt analizinden çıkan bulgular: (1) profildeki Yaw_base eskimiş �
       uyarı" olarak yazılır; tabloda "EVET (ilk öneri 00:11)" (`shift_info`, `src/pdf_report.py`). Gerçek kayıtla
       kontrol edildi, `logs/` içindeki rapor yeniden üretildi. Test: `test_shift_text_uses_session_totals` (80 test)
 
+## Faz 9 — Ses ve Uyarı İyileştirmeleri (23.12.2026, 22:00–23:59)
+
+- [x] **Türkçe ses:** Sistemde Microsoft Tolga (tr-TR) kurulu, ama yalnızca OneCore kataloğunda olduğu için
+      pyttsx3 (SAPI5) onu görmüyor ve İngilizce Zira sesine düşüyordu. SAPI'ye OneCore kataloğu verilerek Tolga
+      ek paket ve internet olmadan seçiliyor (`_find_tts`, `config.TTS_LANGUAGE`). Bulunamazsa pyttsx3'e düşülür.
+      Ses iş parçacığında bir kez hazırlanıyor (~0.3 sn), yeni mesaj eskisini kesiyor. Çevrimiçi TTS'e gerek kalmadı
+- [x] **Kademeli alarm** (`AlarmEscalator`, `config.ALARM_STAGE2_SEC`/`ALARM_STAGE3_SEC`):
+      1. aşama mikro uyku anında 3'lü bip + mesaj; 2. aşama +1.5 sn sonra tiz ve sık bip; 3. aşama +3 sn sonra
+      aralıksız alarm. Gözler açılınca, R ya da Q/çıkışta ~0.15 sn içinde susuyor. Yüz kaybolursa süren alarm
+      kesilmiyor (baş düşmüş olabilir). Kenarlık aşamayla kalınlaşıyor
+- [x] **Mesajlar seviyeye göre:** Orta → "... en geç 30 dakika içinde en yakın güvenli yerde mola verin",
+      Yüksek → "... en yakın güvenli yerde hemen mola verin", mikro uyku → "Uyuklama tespit edildi, gözlerinizi
+      açın ve ilk güvenli yerde durun". Dikkat mesajları aynı kaldı. Uzun mesajlar bantta 2 satıra kayıyor
+- [x] **Gecikme:** (1) Hata düzeltildi: önceki ses (konuşma dahil) bitene kadar gelen yeni uyarı, kırmızı da olsa,
+      tamamen atlanıyordu. Artık bip ayrı kanalda beklemeden çalıyor ve kırmızı öne geçiyor. (2) Önce bip, sonra
+      konuşma. (3) Ses motoru her mesajda değil, bir kez kuruluyor. (4) Kırmızı bekleme 1.5 → 0.75 sn.
+      `MICROSLEEP_SEC` 1.5 sn korundu: S3 kaydında kendiliğinden göz kapanmaları 1.08 sn'ye kadar çıktı, 1.2 sn'de
+      yanlış alarm payı 0.12 sn kalıyordu
+- [x] **`G` tuşu teyidi:** `label` yalnızca CSV'ye ve rozete gidiyor; uyarı/tespit modülleri okumuyor.
+      README ve DOGRULAMA'da "yalnızca test/doğrulama aracı" diye açıkça yazıldı
+- [x] S11 notu güncellendi: tam sistemde sarı çerçeve, uyarı bandı ve ses doğrulandı (FPS 17.2)
+- [x] Testler: 91 test (kademeli alarm, susma, taklit `winsound` ile kanal zamanlaması, Türkçe ses seçimi)
+- [ ] Kullanıcı: kamerayla dinleme (Tolga sesi, 3 aşamalı alarm ve gözler açılınca susması)
+- Not: Notebook'taki Faz 4 açıklama metninde eski mesaj yazıyor. Notebook'ta kullanıcının kaydedilmemiş
+  çıktıları olduğu için ona dokunulmadı.
+
 ## Şu An Neredeyiz?
 
-Tüm fazlar tamamlandı. Kamera, ses ve panel testleri 23.12 akşamı kullanıcı tarafından yapıldı. 80 test geçiyor.
+Tüm fazlar tamamlandı (Faz 9: ses ve uyarı iyileştirmeleri, 23.12 gece). 91 test geçiyor.
 Projede yazılı olup yapılmamış görev kalmadı (README "Gelecek Çalışmalar" kapsam dışı fikirlerdir).
 
 ## Kamera / Ses Testleri (23.12.2026 akşam, kullanıcı)
@@ -151,7 +178,7 @@ Projede yazılı olup yapılmamış görev kalmadı (README "Gelecek Çalışmal
 
 ## Sonraki Adım
 
-Teslim. İsteğe bağlı olarak S3, her kapanmada `G`'ye basılarak tekrarlanabilir (kesinliği netleştirmek için).
+Kamerayla Faz 9 dinleme kontrolü, ardından teslim. İsteğe bağlı olarak S3, her kapanmada `G`'ye basılarak tekrarlanabilir (kesinliği netleştirmek için).
 
 ## Notlar
 
