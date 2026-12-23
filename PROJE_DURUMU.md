@@ -110,15 +110,32 @@ Gerçek kayıt analizinden çıkan bulgular: (1) profildeki Yaw_base eskimiş �
       yanlış alarm/dk ve süre düzeyi doğruluğu hesaplar; notebook bölüm 9; `docs/DOGRULAMA.md` yöntemi.
       Testler: `tests/test_evaluation.py` + uçtan uca döngü testinde G basışı (71 test geçiyor)
       - [ ] ERTELENDİ: gerçek kamerayla G etiketli bir S3 oturumu koşup tabloya otomatik satırı yapıştırmak
-- [ ] 3. Streamlit Filo / Yönetici Paneli (`dashboard.py`): karneler, riskli saatler, olay dağılımı, PDF indirme
+- [x] 3. Streamlit Filo / Yönetici Paneli: `streamlit run dashboard.py`. Sürücü/tarih süzgeci, özet kutucukları
+      (oturum, toplam sürüş, ortalama karne, mikro uyku, vardiya önerisi, en riskli saat), karne tablosu,
+      olay dağılımı, karne trendi, saatlik olaylar ve ortalama yorgunluk, oturum detayı + PDF indirme.
+      Hesaplar `src/fleet.py`, grafikler `src/dashboard_charts.py` (sabit, renk körlüğüne uygun olay renkleri).
+      Testler: `tests/test_fleet.py`, `tests/test_dashboard.py` (AppTest). Gerçek `logs/` ile ve gerçek
+      Streamlit sunucusuyla (sağlık kontrolü 200) çalıştırıldı. `requirements.txt`'e `streamlit` eklendi
+      - [ ] ERTELENDİ: paneli tarayıcıda açıp gözle kontrol (grafikler PNG olarak dışa aktarılıp kontrol edildi)
 
 ## Şu An Neredeyiz?
 
-Faz 8 başladı. Kamera/ses gerektiren testlerin bir kısmı kullanıcı tarafından ertelendi (yukarıda işaretli).
+Faz 8'in üç maddesi tamamlandı ve GitHub'a gönderildi (23.12, öğleden sonra). 79 test geçiyor.
+Bulunan ve düzeltilen hata: karışık biçimli zaman damgaları `pd.to_datetime`'da NaT oluyordu (ISO 8601 sabitlendi).
+
+## Ertelenen Kamera / Ses Testleri (kullanıcı müsait olunca)
+
+- [ ] Esneme sayacı (gerçek esneme 1 sn+ → sayaç +1)
+- [ ] Konuşma filtresi (60 sn konuşma/gülme → esneme sayılmamalı)
+- [ ] Kameradan çıkınca 3 sn sonra "Yüz algılanamıyor" sarı uyarısı
+- [ ] Sesli alarmların duyulması (sarı bip + mesaj, kırmızı 3'lü alarm + mesaj, vardiya önerisi)
+- [ ] G etiketli bir S3 oturumu → notebook bölüm 9 → `docs/DOGRULAMA.md` tablosuna satır
+- [ ] `streamlit run dashboard.py` ile paneli tarayıcıda gözle kontrol, PDF indir butonu
+- [ ] Yeni üst şerit ve etiket rozetinin gerçek kamera görüntüsünde okunurluğu
 
 ## Sonraki Adım
 
-Faz 8 maddeleri sırayla; ertelenen kamera/ses testleri kullanıcı müsait olunca.
+Ertelenen testler; son commit sınırı bugün (Çarşamba) 23:59.
 
 ## Notlar
 
