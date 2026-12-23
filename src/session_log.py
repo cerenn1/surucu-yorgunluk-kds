@@ -3,6 +3,8 @@ session_log.py — Faz 5: sürüş verilerini logs/ altına CSV olarak kaydeder.
 
 Dosya adı: logs/surus_<sürücü>_<YYYYmmdd_HHMMSS>.csv
 Normal durumda LOG_INTERVAL_SEC aralıkla, uyarı/olay anlarında her karede satır yazılır.
+Göz açık/kapalı durumunun ve doğrulama etiketinin (G tuşu) DEĞİŞTİĞİ kareler de hemen yazılır;
+böylece src/evaluation.py kapanma aralıklarını kare hassasiyetinde ölçebilir.
 Dosya her satırdan sonra flush edilir: program çökse bile kayıt kaybolmaz.
 """
 import csv
@@ -14,7 +16,7 @@ from . import config
 COLUMNS = ["zaman", "t_sn", "yuz", "ear", "mar", "pitch", "yaw", "perclos",
            "yorgunluk_skor", "yorgunluk_seviye", "dikkat_tur", "dikkat_skor",
            "dikkat_seviye", "dikkat_olay", "uyari_seviye", "uyari_tetik", "vardiya_onerisi",
-           "kapali_sn", "mikro_uyku_olay", "esneme_olay", "fps"]
+           "kapali_sn", "mikro_uyku_olay", "esneme_olay", "fps", "goz_kapali", "etiket"]
 
 
 def _safe(name: str) -> str:
@@ -32,15 +34,21 @@ class SessionLogger:
         self._w = csv.writer(self._f)
         self._w.writerow(COLUMNS)
         self._t0 = self._last = None
+        self._last_closed = self._last_label = None
         self.rows = 0
 
     def log(self, t: float, fatigue=None, attention=None, decision=None,
-            pose=None, face: bool = True, fps=None):
+            pose=None, face: bool = True, fps=None, label: bool = False):
+        """label: doğrulama etiketi — sürücü G tuşuyla 'şu an gerçekten göz kapatıyorum' dedi mi."""
         if self._t0 is None:
             self._t0 = t
+        closed = bool(fatigue and fatigue.eye_closed)
+        label = bool(label)
         important = bool(decision and (decision.fired or decision.shift_fired)) or \
             bool(attention and attention.new_event) or \
-            bool(fatigue and (fatigue.new_microsleep or fatigue.new_yawn))
+            bool(fatigue and (fatigue.new_microsleep or fatigue.new_yawn)) or \
+            closed != self._last_closed or label != self._last_label
+        self._last_closed, self._last_label = closed, label
         if not important and self._last is not None and t - self._last < self.interval:
             return
         self._last = t
@@ -56,7 +64,7 @@ class SessionLogger:
             d.level if d else "", int(bool(d and d.fired)),
             d.shift.reason if d and d.shift else "",
             r(f and f.closed_sec, 2), int(bool(f and f.new_microsleep)), int(bool(f and f.new_yawn)),
-            r(fps, 1),
+            r(fps, 1), int(closed), int(label),
         ])
         self._f.flush()
         self.rows += 1

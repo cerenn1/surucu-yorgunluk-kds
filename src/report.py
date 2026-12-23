@@ -24,6 +24,9 @@ def load_log(path) -> pd.DataFrame:
             df[c] = 0
     if "fps" not in df.columns:
         df["fps"] = float("nan")
+    for c in ("goz_kapali", "etiket"):
+        if c not in df.columns:
+            df[c] = 0
     for c in ("dikkat_tur", "uyari_seviye", "vardiya_onerisi", "yorgunluk_seviye"):
         df[c] = df[c].astype("object").fillna("").astype(str)
     return df
