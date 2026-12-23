@@ -142,6 +142,9 @@ TTS_RATE = 1                     # SAPI konuşma hızı (−10…10); pyttsx3'e 
 #   3. aşama: ALARM_STAGE3_SEC sonra hâlâ kapalıysa aralıksız alarm; gözler açılınca hemen durur
 ALARM_STAGE2_SEC = 1.5           # mikro uyku başlangıcından itibaren (göz toplam ~3 sn kapalı)
 ALARM_STAGE3_SEC = 3.0           # (göz toplam ~4.5 sn kapalı)
+# Aşama başına ses şiddeti (WAV genliği, 0–1; sistem ses düzeyine göre bağıldır) — winsound.Beep şiddeti
+# değiştiremediği için alarm numpy ile bellekte WAV olarak üretilir ve PlaySound ile döngüde çalınır
+ALARM_GAIN = {1: 0.35, 2: 0.70, 3: 1.0}
 
 ALERT_MSG_YELLOW = "Lütfen yola odaklanın"                    # dikkat dağınıklığı (sarı)
 # Yorgunlukta seviyeye göre yönlendirici mesajlar (yalnızca "mola verin" yerine ne zaman/nerede)

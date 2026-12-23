@@ -4,8 +4,10 @@ alerts.py — Faz 4: seviye bazlı uyarılar, kademeli alarm ve Şoför Vardiya 
 Müzik kullanılmaz. Yalnızca kısa, otomotiv tipi sesler:
   SARI    : tek kısa bip            + "Lütfen yola odaklanın" / yorgunlukta "... 30 dakika içinde ... mola verin"
   KIRMIZI : hızlı 3'lü alarm bip'i  + "Yüksek yorgunluk, en yakın güvenli yerde hemen mola verin"
-  MİKRO UYKU: kırmızı bip anında, sonra mesaj; gözler kapalı kaldıkça alarm kademeli şiddetlenir
-              (2. aşama tiz ve sık bip, 3. aşama aralıksız alarm; gözler açılınca hemen susar)
+  MİKRO UYKU: alarm anında, sonra mesaj; gözler kapalı kaldıkça alarm kademeli şiddetlenir.
+              Alarm sesleri numpy ile bellekte WAV olarak üretilir (winsound.Beep şiddeti değiştiremez) ve
+              PlaySound ile eşzamansız döngüde çalınır: 1. aşama genlik 0.35 aralıklı bip, 2. aşama 0.70
+              tiz ve sık bip, 3. aşama 1.0 aralıksız siren. Gözler açılınca SND_PURGE ile susar.
 
 Ses çıkışı bir "backend" üzerinden yapılır. Gerçek backend iki ayrı iş parçacığı kullanır:
   bip kanalı : bekleme olmadan çalar; kırmızı, bekleyen sarıyı geçersiz kılar; kademeli alarmı çalar
@@ -14,12 +16,18 @@ Ses çıkışı bir "backend" üzerinden yapılır. Gerçek backend iki ayrı i�
 Böylece kamera döngüsü donmaz ve yeni bir uyarı, önceki konuşma bitene kadar beklemez.
 Testlerde sahte backend kullanılır.
 """
+import io
+import os
 import queue
+import tempfile
 import threading
 import time
+import wave
 from collections import deque
 from dataclasses import dataclass
 from typing import Optional
+
+import numpy as np
 
 from . import config
 
@@ -32,10 +40,62 @@ BEEP_PATTERNS = {
     YELLOW: [(1000, 300)],
     NONE: [(800, 200), (800, 200)],                    # vardiya önerisi: iki orta bip
 }
-ALARM_PATTERNS = {                                     # kademeli alarmın tekrarlanan parçası
-    2: [(2400, 120), (0, 60), (2400, 120), (0, 60), (2400, 120), (0, 250)],   # tiz, sık, kısa nefesli
-    3: [(2800, 120), (2000, 120)],                     # aralıksız iki tonlu siren
-}
+SAMPLE_RATE = 22050
+
+
+def _tone(freq: float, ms: float, gain: float) -> np.ndarray:
+    """Kenarları 5 ms yumuşatılmış sinüs ton (tık sesi olmasın)."""
+    n = int(SAMPLE_RATE * ms / 1000)
+    t = np.arange(n) / SAMPLE_RATE
+    y = np.sin(2 * np.pi * freq * t)
+    ramp = min(int(SAMPLE_RATE * 0.005), n // 2)
+    if ramp:
+        env = np.ones(n)
+        env[:ramp] = np.linspace(0, 1, ramp)
+        env[-ramp:] = np.linspace(1, 0, ramp)
+        y *= env
+    return gain * y
+
+
+def _silence(ms: float) -> np.ndarray:
+    return np.zeros(int(SAMPLE_RATE * ms / 1000))
+
+
+def alarm_samples(stage: int, gain: float = None) -> np.ndarray:
+    """Kademeli alarmın döngüde tekrarlanan bir periyodu (−1…1 aralığında örnekler).
+
+    1: orta şiddet, normal frekans, aralıklı 3'lü bip (1800/1200 Hz) + 0.5 sn ara
+    2: yüksek şiddet, daha tiz (2400 Hz), sık ve ardışık bip, kısa ara
+    3: en yüksek şiddet, aralıksız siren (2000↔3200 Hz frekans taraması), hiç sessizlik yok
+    """
+    stage = min(max(stage, 1), 3)
+    gain = config.ALARM_GAIN[stage] if gain is None else gain
+    if stage == 1:
+        parts = [_tone(f, 150, gain) for f in (1800, 1200) * 3] + [_silence(500)]
+    elif stage == 2:
+        parts = sum(([_tone(2400, 90, gain), _silence(30)] for _ in range(6)), []) + [_silence(80)]
+    else:
+        # Sürekli faz ile frekans taraması: bir periyot 0.5 sn, başı ve sonu aynı fazda → dikişsiz döngü
+        n = int(SAMPLE_RATE * 0.5)
+        t = np.arange(n) / SAMPLE_RATE
+        freq = 2600 + 600 * np.sin(2 * np.pi * 2 * t)          # 2000–3200 Hz, saniyede 4 dalga
+        phase = 2 * np.pi * np.cumsum(freq) / SAMPLE_RATE
+        cycles = np.round(phase[-1] / (2 * np.pi))
+        phase *= cycles * 2 * np.pi / phase[-1]                 # tam tur sayısına oturt
+        parts = [gain * np.sin(phase)]
+    return np.concatenate(parts)
+
+
+def alarm_wav(stage: int, gain: float = None) -> bytes:
+    """alarm_samples'ı 16 bit mono WAV baytlarına çevirir (bellekte, wave modülüyle)."""
+    pcm = (np.clip(alarm_samples(stage, gain), -1, 1) * 32767).astype("<i2")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes(pcm.tobytes())
+    return buf.getvalue()
 
 
 class SilentBackend:
@@ -142,7 +202,10 @@ class SoundBackend:
         except ImportError:
             self._winsound = None
         self._oneshot = None                     # (seviye, mesaj) — çalınmayı bekleyen tek seferlik uyarı
-        self._stage = 0                          # kademeli alarm aşaması (2-3 sürekli çalar)
+        self._stage = 0                          # kademeli alarm aşaması (1–3 döngüde çalar)
+        self._alarm_files = self._write_alarm_files()
+        self._alarm_q = queue.Queue()            # PlaySound çağrıları ayrı iş parçacığında (durdurma
+        threading.Thread(target=self._alarm_loop, daemon=True).start()   # ~0.2 sn sürebilir)
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._closed = False
@@ -161,13 +224,54 @@ class SoundBackend:
         self._wake.set()
 
     def set_alarm(self, stage: int):
+        """Kademeli alarm: aşamanın WAV'ı eşzamansız döngüde çalar; 0 → SND_PURGE ile susar.
+        Kamera döngüsünü bekletmez: çağrı alarm iş parçacığına iletilir."""
         self._stage = stage
+        self._alarm_q.put(stage)
         self._wake.set()
 
+    def _alarm_loop(self):
+        while True:
+            stage = self._alarm_q.get()
+            while not self._alarm_q.empty():     # arada biriken değişikliklerden yalnızca sonuncusu
+                stage = self._alarm_q.get_nowait()
+            ws = self._winsound
+            try:
+                if ws is None or not self._alarm_files:
+                    if stage:
+                        print("\a", end="", flush=True)
+                elif stage <= 0:
+                    ws.PlaySound(None, ws.SND_PURGE)
+                else:
+                    # SND_MEMORY eşzamansız çalınamadığı için (RuntimeError) WAV geçici dosyadan çalınır
+                    ws.PlaySound(self._alarm_files[min(stage, 3)],
+                                 ws.SND_FILENAME | ws.SND_ASYNC | ws.SND_LOOP | ws.SND_NODEFAULT)
+            except Exception as e:               # ses hatası izlemeyi durdurmaz
+                print("Alarm sesi çalınamadı:", e)
+
     def stop(self):
-        self._stage = 0
+        self.set_alarm(0)
         self._closed = True
         self._wake.set()
+
+    @staticmethod
+    def _write_alarm_files():
+        """Üç aşamanın WAV'ı bellekte üretilir ve bir kez geçici klasöre yazılır."""
+        try:
+            folder = os.path.join(tempfile.gettempdir(), "surucu_kds_alarm")
+            os.makedirs(folder, exist_ok=True)
+            files = {}
+            for stage in (1, 2, 3):
+                path = os.path.join(folder, f"alarm_{stage}_{int(100 * config.ALARM_GAIN[stage])}.wav")
+                data = alarm_wav(stage)
+                if not os.path.exists(path) or os.path.getsize(path) != len(data):
+                    with open(path, "wb") as f:
+                        f.write(data)
+                files[stage] = path
+            return files
+        except Exception as e:
+            print("Alarm sesleri hazırlanamadı (yalnızca bip):", e)
+            return {}
 
     # ---- iş parçacıkları ----
     def _tone(self, freq, ms):
@@ -186,16 +290,11 @@ class SoundBackend:
                     item, self._oneshot = self._oneshot, None
                 if item:
                     level, message = item
-                    for f, ms in BEEP_PATTERNS.get(level, BEEP_PATTERNS[NONE]):
-                        self._tone(f, ms)
+                    if not self._stage:          # kademeli alarm çalıyorsa ayrıca bip yok, yalnızca mesaj
+                        for f, ms in BEEP_PATTERNS.get(level, BEEP_PATTERNS[NONE]):
+                            self._tone(f, ms)
                     if self.voice and message:
                         self._say(message)       # bip bitti → şimdi konuş
-                elif self._stage >= 2:
-                    stage = self._stage
-                    for f, ms in ALARM_PATTERNS[min(stage, 3)]:
-                        if self._stage != stage or self._oneshot:
-                            break                # gözler açıldı / aşama değişti → hemen bırak
-                        self._tone(f, ms)
                 else:
                     self._wake.wait(0.5)
                     self._wake.clear()
@@ -352,6 +451,16 @@ class AlertManager:
         hold = config.ALERT_HOLD_RED_SEC if level == RED else config.ALERT_HOLD_SEC
         held = level != NONE and (microsleep or face_lost or t - self._cand_since >= hold)
 
+        # Kademeli alarm (önce: mikro uykuda alarm sesi mesajdan önce başlar): gözler kapalı kaldıkça şiddetlenir, açılınca hemen susar.
+        # Yüz görünmüyorsa (fatigue yok) durum bilinmez → süren alarm kesilmez.
+        critical = microsleep if fatigue is not None else None
+        stage = self.escalator.update(t, critical)
+        if stage != self._alarm_stage:
+            self._alarm_stage = stage
+            set_alarm = getattr(self.backend, "set_alarm", None)
+            if set_alarm:
+                set_alarm(stage)
+
         fired = False
         if held:
             cooldown = (config.ALERT_RED_COOLDOWN_SEC if level == RED
@@ -363,16 +472,6 @@ class AlertManager:
                 self.counts[level] += 1
                 self.advisor.register(t, level)
                 self.backend.play(level, message)
-
-        # Kademeli alarm: gözler kapalı kaldıkça şiddetlenir, açılınca hemen susar.
-        # Yüz görünmüyorsa (fatigue yok) durum bilinmez → süren alarm kesilmez.
-        critical = microsleep if fatigue is not None else None
-        stage = self.escalator.update(t, critical)
-        if stage != self._alarm_stage:
-            self._alarm_stage = stage
-            set_alarm = getattr(self.backend, "set_alarm", None)
-            if set_alarm:
-                set_alarm(stage)
 
         shift, shift_due = self.advisor.update(t)
         if shift_due:

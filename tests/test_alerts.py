@@ -10,7 +10,13 @@ from src import config
 import threading
 import time
 
-from src.alerts import NONE, RED, YELLOW, AlarmEscalator, AlertManager, SoundBackend
+import io
+import wave
+
+import numpy as np
+
+from src.alerts import (NONE, RED, SAMPLE_RATE, YELLOW, AlarmEscalator, AlertManager, SoundBackend,
+                        alarm_samples, alarm_wav)
 
 
 class Fake:
@@ -184,12 +190,19 @@ class TestAlerts(unittest.TestCase):
 
 
 class FakeWinsound:
+    """winsound taklidi: ses çıkmaz, çağrılar kaydedilir."""
+    SND_FILENAME, SND_ASYNC, SND_LOOP, SND_PURGE, SND_NODEFAULT = 0x20000, 0x1, 0x8, 0x40, 0x2
+
     def __init__(self):
         self.tones = []
+        self.sounds = []
 
     def Beep(self, freq, ms):                  # gerçek ses yerine kısa bekleme
         self.tones.append((freq, time.monotonic()))
         time.sleep(ms / 10000)
+
+    def PlaySound(self, sound, flags):
+        self.sounds.append((sound, flags))
 
 
 class TestSoundBackend(unittest.TestCase):
@@ -223,21 +236,87 @@ class TestSoundBackend(unittest.TestCase):
         self.b.play(RED, "b")
         self.assertTrue(self.wait_for(lambda: any(f == 1800 for f, _ in self.ws.tones)))
 
-    def test_continuous_alarm_stops_quickly(self):
-        self.b.set_alarm(3)
-        self.assertTrue(self.wait_for(lambda: len(self.ws.tones) > 10))
-        self.assertTrue(all(f in (2800, 2000) for f, _ in self.ws.tones))
-        self.b.set_alarm(0)
-        time.sleep(0.05)
-        n = len(self.ws.tones)
-        time.sleep(0.2)
-        self.assertLessEqual(len(self.ws.tones) - n, 1)            # en fazla yarım kalan tek ton
+    def test_stages_loop_async_and_purge_stops(self):
+        ws = self.ws
+        loop = ws.SND_FILENAME | ws.SND_ASYNC | ws.SND_LOOP
+        for stage in (1, 2, 3):
+            t = time.monotonic()
+            self.b.set_alarm(stage)
+            self.assertLess(time.monotonic() - t, 0.05)            # eşzamansız: beklemez
+            self.assertTrue(self.wait_for(lambda: ws.sounds and ws.sounds[-1][0]
+                                          and f"alarm_{stage}_" in ws.sounds[-1][0]))
+            path, flags = ws.sounds[-1]
+            self.assertEqual(flags & loop, loop)                   # döngüde, eşzamansız
+            self.assertIn(f"alarm_{stage}_", path)
+            with wave.open(path, "rb") as w:                       # gerçekten geçerli bir WAV
+                self.assertGreater(w.getnframes(), 1000)
+        t = time.monotonic()
+        self.b.set_alarm(0)                                        # gözler açıldı / R / Q
+        self.assertLess(time.monotonic() - t, 0.05)
+        self.assertTrue(self.wait_for(lambda: ws.sounds[-1] == (None, ws.SND_PURGE)))
 
-    def test_stage2_is_higher_pitched(self):
-        self.b.set_alarm(2)
-        self.assertTrue(self.wait_for(lambda: len(self.ws.tones) >= 3))
-        self.b.set_alarm(0)
-        self.assertGreater(self.ws.tones[0][0], 1800)
+    def test_no_extra_beep_while_alarm_loops(self):
+        """Mikro uykuda alarm WAV'ı çalarken tek seferlik bip eklenmez (yalnızca mesaj)."""
+        self.b.set_alarm(1)
+        self.b.play(RED, "x")
+        time.sleep(0.2)
+        self.assertEqual(self.ws.tones, [])
+
+
+class TestAlarmSound(unittest.TestCase):
+    """Bellekte üretilen alarm seslerinin şiddeti ve biçimi."""
+
+    def test_gain_increases_by_stage(self):
+        peaks = [np.abs(alarm_samples(s)).max() for s in (1, 2, 3)]
+        for got, want in zip(peaks, (config.ALARM_GAIN[1], config.ALARM_GAIN[2], config.ALARM_GAIN[3])):
+            self.assertAlmostEqual(got, want, delta=0.01)
+        self.assertLess(peaks[0], peaks[1])
+        self.assertLess(peaks[1], peaks[2])
+
+    @staticmethod
+    def dominant_freq(stage):
+        y = alarm_samples(stage)
+        spec = np.abs(np.fft.rfft(y))
+        return np.fft.rfftfreq(len(y), 1 / SAMPLE_RATE)[spec.argmax()]
+
+    def test_stage2_higher_pitched_than_stage1(self):
+        self.assertGreater(self.dominant_freq(2), self.dominant_freq(1))
+
+    @staticmethod
+    def on_windows(stage):
+        """5 ms pencerelerde ses var mı (zarf)."""
+        y = alarm_samples(stage)
+        win = SAMPLE_RATE // 200
+        return np.array([np.abs(y[i:i + win]).max() > 0.05 for i in range(0, len(y) - win, win)])
+
+    def test_stage2_beeps_more_often_with_shorter_pauses(self):
+        def stats(stage):
+            on = self.on_windows(stage)
+            onsets = int(np.sum(on[1:] & ~on[:-1]) + on[0])
+            longest, run = 0, 0
+            for v in on:
+                run = 0 if v else run + 1
+                longest = max(longest, run)
+            return onsets / (len(on) * 0.005), longest      # bip/sn, en uzun sessizlik (pencere)
+        rate1, gap1 = stats(1)
+        rate2, gap2 = stats(2)
+        self.assertGreater(rate2, rate1)
+        self.assertLess(gap2, gap1)
+
+    def test_stage3_is_continuous_and_loops_seamlessly(self):
+        y = alarm_samples(3)
+        win = SAMPLE_RATE // 100                                   # 10 ms pencereler
+        rms = [np.sqrt(np.mean(y[i:i + win] ** 2)) for i in range(0, len(y) - win, win)]
+        self.assertGreater(min(rms), 0.5)                          # hiç sessiz an yok
+        # Döngü dikişindeki adım, dalganın kendi içindeki en büyük ardışık örnek farkını aşmaz (tık yok)
+        self.assertLessEqual(abs(y[0] - y[-1]), np.abs(np.diff(y)).max() + 1e-6)
+
+    def test_wav_bytes(self):
+        data = alarm_wav(3)
+        with wave.open(io.BytesIO(data), "rb") as w:
+            self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate()), (1, 2, SAMPLE_RATE))
+            pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2")
+        self.assertGreater(np.abs(pcm).max(), 32000)               # tam şiddet
 
 
 class TestTurkishVoice(unittest.TestCase):
