@@ -1,7 +1,7 @@
 # Doğrulama ve Test Matrisi
 
 Bu belge, sistemin gerçek kamerayla **ne kadar doğru tespit yaptığını** ve **ne sıklıkla yanlış alarm verdiğini**
-ölçmek için kullanılan test protokolüdür. Birim testleri (`tests/`, 102 test) algoritmanın mantığını sahte veriyle
+ölçmek için kullanılan test protokolüdür. Birim testleri (`tests/`, 104 test) algoritmanın mantığını sahte veriyle
 doğrular. Bu matris ise gerçek kişi, kamera ve ışık koşullarındaki performansı ölçer.
 
 `____` ile işaretli alanlar test sırasında doldurulur.

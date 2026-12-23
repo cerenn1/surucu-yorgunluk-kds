@@ -8,6 +8,25 @@ karar destek sistemi. Oturum sonunda sürüş kaydından **100 üzerinden Sürü
 Görüntü İşleme dersi projesidir. Model eğitilmez; MediaPipe'ın önceden eğitilmiş yüz modeli üzerine
 geometrik ölçümler ve kişiselleştirilmiş eşikler kurulur.
 
+**Amaç:** Şehirlerarası otobüs şoförünün uyuklamasını ve dikkat dağınıklığını kaza olmadan önce yakalamak, sürücüyü
+kademeli uyarılarla kendine getirmek ve işletmeye mola/vardiya kararı için ölçülebilir veri sunmak.
+
+## Proje Aşamaları
+
+| Faz | Konu | Çıktı |
+|---|---|---|
+| 1 | Altyapı | Kamera, CLAHE, MediaPipe 478 nokta, EAR/MAR/baş pozu, 5 sn kişisel kalibrasyon (JSON profil) |
+| 2 | Yorgunluk | EMA, PERCLOS, 0–100 yorgunluk risk skoru |
+| 3 | Dikkat | Yana/aşağı bakma olayları, 0–100 dikkat skoru |
+| 4 | Uyarılar | Sarı/kırmızı uyarı, sesli mesaj, vardiya önerisi |
+| 5 | Kayıt ve karne | CSV sürüş kaydı, 100 üzerinden Sürücü Güvenlik Karnesi, zaman grafikleri |
+| 6 | Dokümantasyon | README, kod temizliği |
+| 7 | Teslim öncesi | Oturum başı poz kalibrasyonu, mikro uyku/esneme olayları, hata yönetimi, performans (~9 → 31 FPS), PDF rapor, doğrulama protokolü |
+| 8 | Doğrulama ve filo | `G` etiketiyle otomatik TP/FP/FN, Streamlit filo paneli, HUD okunurluğu |
+| 9 | Ses ve karar | Türkçe ses (Tolga), 3 aşamalı alarm, seviyeye göre mola mesajları, kademeli vardiya önerisi, önlem planı |
+
+Ayrıntılı ilerleme ve kararlar: [PROJE_DURUMU.md](PROJE_DURUMU.md).
+
 ## Öne Çıkanlar
 
 - **Kişiselleştirme:** Her sürücünün kendi normal göz açıklığı ve baş duruşu 5 saniyede ölçülür. Tüm
@@ -180,12 +199,19 @@ oturum başında bir kez hazırlanır (~0.3 sn). Kurulu değilse pyttsx3 sesine 
 | 2 | +1.5 sn sonra hâlâ kapalı | Yüksek şiddet (0.70), 150 ms bip / 150 ms ara |
 | 3 | +3 sn sonra hâlâ kapalı | En yüksek şiddet (1.0), aralıksız düz ton |
 
-Üç aşamada da aynı sabit frekanslı (2000 Hz) kokpit bip tonu kullanılır, siren dalgalanması yoktur. Aşama
-arttıkça şiddet artar ve bipler arasındaki ara kısalır. Aynı sesli mesaj 20 sn içinde tekrar okunmaz. Gözler
-açılınca ya da uyarı seviyesi düşünce bekleyen ve süren konuşma kesilir.
+Üç aşamada da aynı sabit frekanslı (1000 Hz) kokpit bip tonu kullanılır, siren dalgalanması yoktur. Aşama
+arttıkça yalnızca şiddet artar ve bipler arasındaki ara kısalır.
+
+**Konuşma kuralları (Tolga):**
+- Aynı sesli mesaj 20 sn içinde tekrar okunmaz.
+- Gözler açılınca ya da uyarı seviyesi düşünce bekleyen ve süren konuşma kesilir.
+- Kırmızı uyarıdan (ör. mikro uyku) çıkınca **15 sn** boyunca daha düşük seviyenin mesajı okunmaz, yalnızca bip
+  çalar ve ekranda yazar. Göz açıldığında PERCLOS hâlâ yüksek olduğu için seviye sarıya düşer; sürücü üst üste
+  konuşma duymaz.
 
 `winsound.Beep` ses şiddetini değiştiremediği için alarm sesleri `numpy` + `wave` ile bellekte WAV olarak üretilir.
-Python, bellekteki sesi eşzamansız çalamadığından WAV'lar bir kez geçici klasöre yazılır.
+Python, bellekteki sesi eşzamansız çalamadığından WAV'lar geçici klasöre yazılır. Dosya adı içeriğin özetini
+taşır (`alarm_<aşama>_<özet>.wav`) ve eski dosyalar silinir; ses değişirse eski bir ses asla çalınmaz.
 `PlaySound(SND_ASYNC | SND_LOOP)` ile döngüde çalınır. Genlik, sistem ses düzeyine göre bağıldır.
 Gözler açılınca, `R` ya da `Q` ile `SND_PURGE` sesi hemen keser. Bu çağrılar ayrı bir iş parçacığında yapılır,
 böylece kamera görüntüsü takılmaz. Yüz kameradan kaybolursa (baş düşmüş
@@ -307,6 +333,13 @@ Tarayıcıda `http://localhost:8501` açılır. `logs/` altındaki tüm sürüş
 Başka bir kayıt klasörü için: `KDS_LOG_DIR=yol/logs streamlit run dashboard.py` (Windows PowerShell:
 `$env:KDS_LOG_DIR="yol\logs"; streamlit run dashboard.py`). Okunamayan kayıtlar atlanır ve adları uyarı olarak gösterilir.
 
+### Vardiya değişiminde yeni şoför
+
+Sistem yüz tanıma yapmaz. Profil `run_system("Ad")` başında adla yüklenir. Oturum ortasında şoför değişirse
+yeni şoför, eskisinin göz/ağız bazalıyla izlenir; `R` yalnızca baş pozunu yeniler. Doğru kullanım: `Q` ile
+oturumu kapatın (eski şoförün CSV ve PDF raporu ayrı kalır), yeni şoför için ilk kez `run_phase1("YeniAd")`,
+ardından `run_system("YeniAd")`. Profiller ve kayıtlar ada göre ayrıdır, birbirine karışmaz.
+
 ### Hata ve uç durumlar
 
 | Durum | Sistem davranışı |
@@ -332,7 +365,7 @@ Başka bir kayıt klasörü için: `KDS_LOG_DIR=yol/logs streamlit run dashboard
 
 ## Testler
 
-Kamera gerektirmeyen **102 test** vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
+Kamera gerektirmeyen **104 test** vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
 
 - **Algoritma:** uyanık sürücü, göz kırpma, mikro uyku, esneme ve konuşma, baş düşmesi, ayna kontrolü, uzun yana
   veya aşağı bakış, kişiselleştirme, poz kalibrasyonu.
@@ -356,6 +389,17 @@ Gerçek kamera ve kişiyle doğruluk ölçümü için 12 senaryoluk protokol ve 
 esneme, konuşma, yana ve aşağı bakma, gözlük, düşük ışık, yüz kaybı, kamera kopması. Her senaryo için TP/FP/FN,
 duyarlılık, kesinlik, yanlış alarm/dk ve gecikme hesaplanır. Mikro uyku senaryolarında sayım `G` tuşuyla etiketleme
 ve `src/evaluation.py` (notebook bölüm 9) sayesinde otomatiktir.
+
+**Sonuçlar (23.12.2026, 1 denek, dahili kamera):**
+
+| Ölçüm | Sonuç |
+|---|---|
+| S3 mikro uyku (`G` etiketli, otomatik) | TP 2 · FN 0 · FP 3 · duyarlılık %100 · kesinlik %40 · gecikme 2.19 sn |
+| S3 yorumu | 3 FP anında EAR 0.05–0.09 ve göz 1.5–2.6 sn kapalıydı; büyük olasılıkla etiketlenmemiş gerçek kapanmalar |
+| Esneme, konuşma filtresi, yüz kaybı (sesli), uyarılar, vardiya önerisi | Canlıda çalıştığı gözlendi (konuşmada MAR en çok 0.42 < 0.50 eşik) |
+| FPS | 10–17 canlı izleme, en iyi ölçüm 31.1 |
+
+Ayrıntılar ve CSV incelemesi `docs/DOGRULAMA.md` bölüm 4.1–4.2'dedir.
 
 ## Proje Yapısı
 

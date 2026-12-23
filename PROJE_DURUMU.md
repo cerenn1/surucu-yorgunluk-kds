@@ -18,7 +18,7 @@
 | 6 | README.md + son kod temizliği | ✅ Tamamlandı |
 | 7 | Teslim öncesi iyileştirmeler (analiz → poz kalibrasyonu, mikro uyku/esneme, hata yönetimi, performans, PDF rapor, doğrulama) | ✅ Kod + testler tamam, kamerayla deneme ve doğrulama sayıları kullanıcıda |
 | 8 | Son gün: HUD şeridi, `G` etiketleme + otomatik TP/FP/FN, Streamlit filo paneli, PDF öneri metni düzeltmesi | ✅ Tamamlandı, kamerayla doğrulandı |
-| 9 | Ses ve uyarı iyileştirmeleri: Türkçe ses, kademeli alarm (sabit ton), yönlendirici mesajlar, kademeli vardiya önerisi, önlem planı | ✅ Kod + testler tamam (102 test); Tolga, yeni mesaj ve kalın çerçeve canlıda doğrulandı |
+| 9 | Ses ve uyarı iyileştirmeleri: Türkçe ses, kademeli alarm (sabit ton), yönlendirici mesajlar, kademeli vardiya önerisi, önlem planı | ✅ Kod + testler tamam (104 test); Tolga, yeni mesaj ve kalın çerçeve canlıda doğrulandı |
 
 ## Faz 1 — Tamamlanan Altyapı
 
@@ -175,7 +175,14 @@ Gerçek kayıt analizinden çıkan bulgular: (1) profildeki Yaw_base eskimiş �
         panelinde oturum detayı
   - [x] Testler: 102 test (sabit frekans, kademeler, mikro uyku → kademe 3, konuşmanın susması ve tekrar sınırı,
         önlem planı, eski kayıt uyumu)
-- [ ] Kullanıcı: yeni alarm seslerini ve göz açılınca konuşmanın susmasını kamerayla dinleme
+- [x] Canlı geri bildirim (~23:05): kademe 2 öneri kutusu çalıştı. İki sorun düzeltildi:
+  - [x] **Eski siren hâlâ çalıyordu (hata):** WAV dosyası yalnızca boyut değişince yenileniyordu; eski siren ile
+        yeni düz ton ikisi de 0.5 sn olduğundan boyutları aynıydı ve eski dosya kaldı. Dosya adı artık içerik
+        özeti taşıyor (`alarm_<aşama>_<özet>.wav`) ve klasördeki eski WAV'lar siliniyor. Ton 2000 → 1000 Hz
+  - [x] **Göz açılınca Tolga hemen konuşuyordu:** PERCLOS %69.8 → seviye sarıya düşüyor ve sarı mesaj okunuyordu.
+        Kırmızıdan çıkınca 15 sn düşük seviye mesajı okunmuyor, yalnızca bip çalıyor (`config.VOICE_QUIET_AFTER_RED_SEC`)
+  - [x] README: proje aşamaları, doğrulama sonuçları, konuşma kuralları, şoför değişimi kullanımı. 104 test
+- [ ] Kullanıcı: yeni 1000 Hz alarmı ve göz açılınca sessizliği kamerayla dinleme
 - Not (vardiya değişiminde yeni şoför): Yüz tanıma yok. Profil `run_system(ad)` başında adla yüklenir; oturum
   ortasında şoför değişirse sistem bunu anlamaz ve eski şoförün EAR/MAR bazalıyla devam eder (R yalnızca pozu
   yeniler). Doğru kullanım: Q ile oturumu kapat (eski şoförün CSV ve PDF'i ayrı kalır), yeni şoför için
@@ -185,7 +192,7 @@ Gerçek kayıt analizinden çıkan bulgular: (1) profildeki Yaw_base eskimiş �
 
 ## Şu An Neredeyiz?
 
-Tüm fazlar tamamlandı (Faz 9: ses ve uyarı iyileştirmeleri, 23.12 gece). 102 test geçiyor.
+Tüm fazlar tamamlandı (Faz 9: ses ve uyarı iyileştirmeleri, 23.12 gece). 104 test geçiyor.
 Projede yazılı olup yapılmamış görev kalmadı (README "Gelecek Çalışmalar" kapsam dışı fikirlerdir).
 
 ## Kamera / Ses Testleri (23.12.2026 akşam, kullanıcı)
