@@ -25,7 +25,7 @@ from src.dashboard_charts import (chart_event_totals, chart_hourly_events,  # no
                                   chart_hourly_fatigue, chart_score_trend)
 from src.fleet import event_totals, filter_sessions, hourly_risk, load_sessions, riskiest_hour  # noqa: E402
 from src.pdf_report import create_pdf_report  # noqa: E402
-from src.report import plot_session  # noqa: E402
+from src.report import action_plan, plot_session, scorecard  # noqa: E402
 
 LOG_DIR = Path(os.environ.get("KDS_LOG_DIR", config.LOG_DIR))
 
@@ -153,6 +153,11 @@ try:
                        mime="application/pdf", type="primary")
 except Exception as e:      # rapor üretilemese de panel çalışmaya devam etsin
     st.error(f"PDF raporu oluşturulamadı: {e}")
+
+card = scorecard(frames[chosen])
+with st.container(border=True):
+    st.markdown("**İleriye yönelik önlem planı**")
+    st.markdown("\n".join(f"{i}. {item}" for i, item in enumerate(action_plan(frames[chosen], card), 1)))
 
 fig = plot_session(frames[chosen], f"{row['surucu']} — {row['baslangic']:%d.%m.%Y %H:%M}")
 st.pyplot(fig, width="stretch")

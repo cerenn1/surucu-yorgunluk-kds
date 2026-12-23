@@ -28,7 +28,7 @@ class TestPdfReport(unittest.TestCase):
             pdf = create_pdf_report(csv)
             self.assertEqual(pdf, csv.with_name(csv.stem + "_rapor.pdf"))
             self.assertTrue(pdf.read_bytes().startswith(b"%PDF"))
-            self.assertEqual(page_count(pdf), 2)
+            self.assertEqual(page_count(pdf), 3)       # özet, önlem planı, zaman grafikleri
 
     def test_custom_output_path_and_driver(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -76,6 +76,31 @@ class TestPdfReport(unittest.TestCase):
         self.assertIn("ilk öneri 00:10", text)
         self.assertIn("toplam 6 kırmızı", text)
         self.assertEqual(shift_info(df.iloc[:1]), ("", None))
+
+
+    def test_action_plan_is_forward_looking(self):
+        from src.report import action_plan
+        with tempfile.TemporaryDirectory() as tmp:
+            df = load_log(simulate(tmp, [(10, 0.30, 0.0), (3, 0.05, 0.0)]))
+            plan = action_plan(df, scorecard(df))
+        text = " ".join(plan)
+        self.assertIn("Yüksek riskli an", text)
+        self.assertTrue(any(k in text for k in ("Mola planı", "Vardiya planı")))
+        self.assertIn("Mikro uykular saat", text)
+
+    def test_old_logs_without_tier_column(self):
+        """Eski kayıtlarda öneri varsa kademe 3 (şoför değişimi) sayılır."""
+        import pandas as pd
+        from src.report import load_log as ll
+        with tempfile.TemporaryDirectory() as tmp:
+            df = load_log(simulate(tmp, [(5, 0.30, 0.0)]))
+            df = df.drop(columns=["vardiya_kademe"])
+            df.loc[df.index[-1], "vardiya_onerisi"] = "Son 10 dk içinde 3 kırmızı uyarı"
+            path = Path(tmp) / "eski.csv"
+            df.to_csv(path, index=False, encoding="utf-8-sig")
+            card = scorecard(ll(path))
+        self.assertEqual(card["metrics"]["shift_tier"], 3)
+        self.assertTrue(card["metrics"]["shift_advised"])
 
 
 if __name__ == "__main__":
