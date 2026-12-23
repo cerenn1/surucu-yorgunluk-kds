@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src import app, config
 from src.calibration import DriverProfile
 from src.geometry import HeadPose
+from src.evaluation import evaluate_microsleep
 from src.report import load_log, scorecard
 from src.session_log import SessionLogger
 
@@ -50,11 +51,16 @@ def build_script():
     return s
 
 
+MICROSLEEP_START = FPS * 18                   # build_script'te mikro uyku bölümünün ilk karesi
+MICROSLEEP_END = MICROSLEEP_START + FPS * 3
+
+
 class FakeCamera:
-    def __init__(self, clock, script):
+    def __init__(self, clock, script, keys=None):
         self.clock, self.script, self.i = clock, script, 0
         self.current = None
         self.reopen_calls = 0
+        self.keys = keys or {}                    # {kare_indeksi: tuş} — o kare gösterilince basılır
 
     def __enter__(self):
         return self
@@ -79,7 +85,7 @@ class FakeCamera:
         return True
 
     def show(self, frame):
-        return -1
+        return self.keys.get(self.i - 1, -1)
 
     def window_closed(self):
         return self.i >= len(self.script)
@@ -103,7 +109,8 @@ class FakeDetector:
 class TestLiveLoop(unittest.TestCase):
     def test_full_session_without_camera(self):
         clock, script = Clock(), build_script()
-        cam = FakeCamera(clock, script)
+        # G: mikro uyku bölümünden hemen önce etiket başlar, bölüm bitince biter
+        cam = FakeCamera(clock, script, {MICROSLEEP_START - 1: ord("g"), MICROSLEEP_END - 1: ord("g")})
         saved = []
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(app, "time", types.SimpleNamespace(monotonic=clock.monotonic)), \
@@ -141,7 +148,11 @@ class TestLiveLoop(unittest.TestCase):
             # 5) Yüzsüz süre ve FPS kaydı (sahte saat: 30 FPS)
             self.assertGreater(card["metrics"]["face_lost_pct"], 10)
             self.assertAlmostEqual(card["metrics"]["mean_fps"], 30, delta=3)
-            # 6) Oturum sonunda PDF rapor otomatik üretildi
+            # 6) G etiketi CSV'de ve otomatik doğrulama mikro uykuyu TP buldu, yanlış alarm yok
+            ev = evaluate_microsleep(df)
+            self.assertEqual((ev.episodes, ev.tp, ev.fn, ev.fp), (1, 1, 0, 0))
+            self.assertAlmostEqual(ev.mean_latency, 1.5, delta=0.4)
+            # 7) Oturum sonunda PDF rapor otomatik üretildi
             pdf = app.run_system.last_pdf_path
             self.assertTrue(pdf and pdf.exists() and pdf.read_bytes().startswith(b"%PDF"))
 
