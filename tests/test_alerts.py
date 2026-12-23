@@ -182,9 +182,18 @@ class TestAlerts(unittest.TestCase):
         self.mgr.update(0.5, closed_eyes(False), None)        # gözler açıldı
         self.assertGreaterEqual(self.fake.silenced, 1)
         n = self.fake.silenced
-        drive(self.mgr, 3, fat("ORTA"), t0=10)                 # sarı
-        drive(self.mgr, 1, fat("DUSUK"), t0=13.1)              # seviye düştü
-        self.assertGreater(self.fake.silenced, n)
+        drive(self.mgr, 30, fat("DUSUK"), t0=1)                # sessizlik süresi geçsin
+        drive(self.mgr, 3, fat("ORTA"), t0=40)                 # sarı (uyuklama öncesi)
+        self.assertIn((YELLOW, config.ALERT_MSG_YELLOW_FATIGUE), self.fake.calls)   # okunur
+        drive(self.mgr, 1, fat("DUSUK"), t0=43.1)              # sarıdan düşüş: konuşma kesilmez
+        self.assertEqual(self.fake.silenced, n)
+
+    def test_yellow_and_attention_messages_spoken_in_normal_flow(self):
+        drive(self.mgr, 3, fat("DUSUK"), att("DUSUK", event=True))
+        drive(self.mgr, 1, fat("DUSUK"), att(), t0=3.1)                 # bakış yola döndü
+        drive(self.mgr, 3, fat("ORTA"), t0=4.2)
+        msgs = [c[1] for c in self.fake.calls if c[0] == YELLOW]
+        self.assertEqual(msgs, [config.ALERT_MSG_YELLOW, config.ALERT_MSG_YELLOW_FATIGUE])
 
 
     def test_microsleep_has_own_message(self):

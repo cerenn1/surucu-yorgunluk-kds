@@ -520,19 +520,21 @@ class AlertManager:
                 set_alarm(stage)
 
         shown = level if held else NONE
-        if _RANK[shown] < _RANK[self._shown]:
-            self._silence_voice()                # uyarı seviyesi düştü: süren/bekleyen mesaj susar
-            if self._shown == RED:
-                self._quiet_until = t + config.VOICE_QUIET_AFTER_RED_SEC
+        # Yalnızca KIRMIZIDAN düşüşte konuşma kesilir ve kısa sessizlik başlar. Sarı/dikkat mesajları
+        # seviye titrese ya da dikkat olayı bitse de sonuna kadar okunur (uyuklamadan önceki uyarılar).
+        if self._shown == RED and _RANK[shown] < _RANK[RED]:
+            self._silence_voice()
+            self._quiet_until = t + config.VOICE_QUIET_AFTER_RED_SEC
         self._shown = shown
 
         fired = False
         if held:
             cooldown = (config.ALERT_RED_COOLDOWN_SEC if level == RED
                         else config.ALERT_YELLOW_COOLDOWN_SEC)
-            last = self._last_fire.get(level)
+            # Bekleme mesaj başınadır: dikkat uyarısı, hemen ardından gelen yorgunluk uyarısını susturmaz
+            last = self._last_fire.get((level, message))
             if new_microsleep or last is None or t - last >= cooldown:
-                self._last_fire[level] = t
+                self._last_fire[(level, message)] = t
                 fired = True
                 self.counts[level] += 1
                 self.advisor.register(t, level, microsleep=new_microsleep)
