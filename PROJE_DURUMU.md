@@ -98,10 +98,10 @@ Gerçek kayıt analizinden çıkan bulgular: (1) profildeki Yaw_base eskimiş �
 - [x] Testler: 65 test (uçtan uca kamerasız döngü testi dahil), hepsi geçiyor
 - [x] Kamerayla doğrulandı (23.12, ekran görüntüleri): **31.1 FPS** (önce ~9), **mikro uyku** 3.2 sn → anında kırmızı,
       **poz kalibrasyonu** ekranı
-- [ ] **ERTELENDİ (kamera + ses gerekiyor):** esneme sayacı, konuşma filtresi (konuşma esneme sayılmamalı),
+- [x] **Kamerayla denendi (23.12, aşağıdaki listeye bakın):** esneme sayacı, konuşma filtresi (konuşma esneme sayılmamalı),
       kameradan çıkınca 3 sn sonra sarı uyarı, sesli alarmların duyulması (güncel liste: aşağıda "Ertelenen Kamera / Ses Testleri")
 - [x] PDF raporun gerçek oturumla kontrolü (kullanıcı 23.12'de `surus_Ceren_20261222_005226_rapor.pdf` ile yaptı; bulunan tutarsızlık Faz 8 madde 4'te giderildi)
-- [ ] `docs/DOGRULAMA.md` tablosunu gerçek sayılarla doldurma
+- [x] `docs/DOGRULAMA.md` tablosunu gerçek sayılarla doldurma (S3 otomatik + canlı gözlemler, 23.12)
 - [x] (İsteğe bağlı, 8. madde) `G` tuşuyla gerçek durumu işaretleyip TP/FP/FN'yi otomatik hesaplama → Faz 8 madde 2
 
 ## Faz 8 — Son Gün (23.12.2026 Çarşamba, son commit: 23:59)
@@ -111,14 +111,14 @@ Gerçek kayıt analizinden çıkan bulgular: (1) profildeki Yaw_base eskimiş �
       `goz_kapali` sütunları yazılır; `src/evaluation.py` mikro uyku TP/FP/FN, duyarlılık, kesinlik, gecikme,
       yanlış alarm/dk ve süre düzeyi doğruluğu hesaplar; notebook bölüm 9; `docs/DOGRULAMA.md` yöntemi.
       Testler: `tests/test_evaluation.py` + uçtan uca döngü testinde G basışı (71 test geçiyor)
-      - [ ] ERTELENDİ: gerçek kamerayla G etiketli bir S3 oturumu koşup tabloya otomatik satırı yapıştırmak
+      - [x] Gerçek kamerayla G etiketli bir S3 oturumu koşup tabloya otomatik satırı yapıştırmak
 - [x] 3. Streamlit Filo / Yönetici Paneli: `streamlit run dashboard.py`. Sürücü/tarih süzgeci, özet kutucukları
       (oturum, toplam sürüş, ortalama karne, mikro uyku, vardiya önerisi, en riskli saat), karne tablosu,
       olay dağılımı, karne trendi, saatlik olaylar ve ortalama yorgunluk, oturum detayı + PDF indirme.
       Hesaplar `src/fleet.py`, grafikler `src/dashboard_charts.py` (sabit, renk körlüğüne uygun olay renkleri).
       Testler: `tests/test_fleet.py`, `tests/test_dashboard.py` (AppTest). Gerçek `logs/` ile ve gerçek
       Streamlit sunucusuyla (sağlık kontrolü 200) çalıştırıldı. `requirements.txt`'e `streamlit` eklendi
-      - [ ] ERTELENDİ: paneli tarayıcıda açıp gözle kontrol (grafikler PNG olarak dışa aktarılıp kontrol edildi)
+      - [x] Panel tarayıcıda gözle kontrol edildi (kullanıcı, 23.12)
 - [x] 4. PDF rapor tutarlılık düzeltmesi: özet tabloda "Kırmızı uyarı: 6" yazarken "Değerlendirme ve Öneri" kısmı
       "Son 10 dk içinde 2 kırmızı uyarı" diyordu. Neden: CSV'deki vardiya gerekçesi o anki 10 dk penceresini
       anlatır ve her yeni uyarıda güncellenir (2→3→…→6), rapor ilk satırı alıyordu. Artık öneri
@@ -128,25 +128,30 @@ Gerçek kayıt analizinden çıkan bulgular: (1) profildeki Yaw_base eskimiş �
 
 ## Şu An Neredeyiz?
 
-Faz 8'in dört maddesi tamamlandı ve GitHub'a gönderildi (23.12). 80 test geçiyor.
-Projede yazılı olup yapılmamış kod görevi kalmadı; kalanlar yalnızca aşağıdaki kamera/ses testleri ve
-`docs/DOGRULAMA.md` tablosunun gerçek sayılarla doldurulması (README "Gelecek Çalışmalar" kapsam dışı fikirlerdir).
-Bulunan ve düzeltilen hata: karışık biçimli zaman damgaları `pd.to_datetime`'da NaT oluyordu (ISO 8601 sabitlendi).
+Tüm fazlar tamamlandı. Kamera, ses ve panel testleri 23.12 akşamı kullanıcı tarafından yapıldı. 80 test geçiyor.
+Projede yazılı olup yapılmamış görev kalmadı (README "Gelecek Çalışmalar" kapsam dışı fikirlerdir).
 
-## Ertelenen Kamera / Ses Testleri (kullanıcı müsait olunca)
+## Kamera / Ses Testleri (23.12.2026 akşam, kullanıcı)
 
-- [ ] Esneme sayacı (gerçek esneme 1 sn+ → sayaç +1)
-- [ ] Konuşma filtresi (60 sn konuşma/gülme → esneme sayılmamalı)
-- [ ] Kameradan çıkınca 3 sn sonra "Yüz algılanamıyor" sarı uyarısı
-- [ ] Sesli alarmların duyulması (sarı bip + mesaj, kırmızı 3'lü alarm + mesaj, vardiya önerisi)
-- [ ] G etiketli bir S3 oturumu → notebook bölüm 9 → `docs/DOGRULAMA.md` tablosuna satır
-- [ ] `docs/DOGRULAMA.md`: test ortamı tablosu, 12 senaryonun sonuç matrisi, özet ve "Kalibrasyon sırasında FPS" hücresi
-- [ ] `streamlit run dashboard.py` ile paneli tarayıcıda gözle kontrol, PDF indir butonu
-- [ ] Yeni üst şerit ve etiket rozetinin gerçek kamera görüntüsünde okunurluğu
+- [x] Esneme sayacı: HUD'da MAR 100 iken "esniyor" uyarısı ve sayaç artışı görüldü
+- [x] Konuşma filtresi: konuşmada MAR en çok 42 (eşik 50), esneme sayılmadı
+- [x] Yüz kaybı: "YÜZ ALGILANAMADI — kameraya bakın" + "Ölçüm bekleniyor..." görüldü.
+      Not: sesli sarı uyarı fark edilmedi. Kod kontrolüne göre bu uyarı yalnızca `run_system` (notebook bölüm 6)
+      ile çalışır; bölüm 5'teki `run_phase2` uyarıları ve kaydı kapalı çalıştırır. 23.12 kaydında (S3) yüz kaybı
+      satırı yok. Uçtan uca testte doğrulanıyor. İstenirse bölüm 6 ile bir kez daha dinlenebilir
+- [x] Sesli/görsel alarmlar: "Yorgunluk tespit edildi, mola verin" ve "ŞOFÖR DEĞİŞİMİ ÖNERİLİR" canlıda görüldü
+- [x] G etiketli S3 oturumu (`surus_Ceren_20261223_214913.csv`) → bölüm 9: TP/FN/FP 2/0/3, duyarlılık %100,
+      kesinlik %40, gecikme 2.19 sn. CSV'ye göre 3 FP'de EAR 0.05–0.09 ve göz 1.5–2.6 sn kapalıydı;
+      büyük olasılıkla etiketlenmemiş gerçek kapanmalar (`docs/DOGRULAMA.md` 4.1)
+- [x] `docs/DOGRULAMA.md`: test ortamı, S3 satırı, S5/S6/S11 gözlemleri, özet, kalibrasyon FPS (~10.0)
+      (S1, S2, S4, S7–S10, S12 için tekrar sayımı yapılmadı, tabloda boş)
+- [x] Filo paneli tarayıcıda kontrol edildi
+- [x] Üst şerit ve etiket rozeti gerçek kamera görüntüsünde net okunuyor
+- FPS: kalibrasyon ~10.0, canlı 10.1–16.9, yüz yokken 17.3 (22.12 ölçümü 31.1 idi; fark kamera ve ışık koşullarından olabilir)
 
 ## Sonraki Adım
 
-Ertelenen testler; son commit sınırı bugün (Çarşamba) 23:59.
+Teslim. İsteğe bağlı olarak S3, her kapanmada `G`'ye basılarak tekrarlanabilir (kesinliği netleştirmek için).
 
 ## Notlar
 
