@@ -18,7 +18,7 @@
 | 6 | README.md + son kod temizliği | ✅ Tamamlandı |
 | 7 | Teslim öncesi iyileştirmeler (analiz → poz kalibrasyonu, mikro uyku/esneme, hata yönetimi, performans, PDF rapor, doğrulama) | ✅ Kod + testler tamam, kamerayla deneme ve doğrulama sayıları kullanıcıda |
 | 8 | Son gün: HUD şeridi, `G` etiketleme + otomatik TP/FP/FN, Streamlit filo paneli, PDF öneri metni düzeltmesi | ✅ Tamamlandı, kamerayla doğrulandı |
-| 9 | Ses ve uyarı iyileştirmeleri: Türkçe ses, kademeli alarm, yönlendirici mola mesajları, gecikme | ✅ Kod + testler tamam (91 test), kamerayla dinleme kullanıcıda |
+| 9 | Ses ve uyarı iyileştirmeleri: Türkçe ses, kademeli alarm, yönlendirici mola mesajları, gecikme | ✅ Kod + testler tamam (96 test); Tolga, yeni mesaj ve kalın çerçeve canlıda doğrulandı |
 
 ## Faz 1 — Tamamlanan Altyapı
 
@@ -149,13 +149,23 @@ Gerçek kayıt analizinden çıkan bulgular: (1) profildeki Yaw_base eskimiş �
       README ve DOGRULAMA'da "yalnızca test/doğrulama aracı" diye açıkça yazıldı
 - [x] S11 notu güncellendi: tam sistemde sarı çerçeve, uyarı bandı ve ses doğrulandı (FPS 17.2)
 - [x] Testler: 91 test (kademeli alarm, susma, taklit `winsound` ile kanal zamanlaması, Türkçe ses seçimi)
-- [ ] Kullanıcı: kamerayla dinleme (Tolga sesi, 3 aşamalı alarm ve gözler açılınca susması)
+- [x] Canlı test (bölüm 6, mikro uyku 35.7 sn): kalın kırmızı çerçeve, yeni mesaj ve Tolga sesi doğrulandı
+- [x] **Düzeltme: alarm sesi gerçekten şiddetleniyor.** Canlıda 3 aşama ayırt edilemedi, çünkü `winsound.Beep`
+      ses şiddetini değiştiremiyor ve tonlar arasında boşluk kalıyordu. Alarm artık `numpy` + `wave` ile bellekte
+      3 WAV olarak üretiliyor (`alarm_samples`/`alarm_wav`, `config.ALARM_GAIN` = 0.35 / 0.70 / 1.0):
+      1. aşama aralıklı 3'lü bip, 2. aşama tiz (2400 Hz) ve ardışık sık bip, 3. aşama aralıksız siren
+      (2000–3200 Hz, dikişsiz döngü). `PlaySound(SND_FILENAME | SND_ASYNC | SND_LOOP)` ile çalınıyor; `SND_MEMORY`
+      eşzamansız çalınamadığı (RuntimeError) için dosyalar bir kez geçici klasöre yazılıyor. Gözler açılınca,
+      R ya da Q ile `SND_PURGE`. PlaySound çağrıları ayrı iş parçacığında (durdurma ölçümde 0.3–205 ms sürdü,
+      kamera döngüsü beklemesin diye). Alarm çalarken ek bip yok, yalnızca mesaj. Testler: şiddetin aşamayla
+      artması, frekans, bip sıklığı, 3. aşamada sessiz an olmaması, döngü dikişi, WAV biçimi, bayraklar (96 test)
+- [ ] Kullanıcı: yeni alarm seslerini kamerayla dinleme (3 aşamanın ayırt edilmesi, gözler açılınca susması)
 - Not: Notebook'taki Faz 4 açıklama metninde eski mesaj yazıyor. Notebook'ta kullanıcının kaydedilmemiş
   çıktıları olduğu için ona dokunulmadı.
 
 ## Şu An Neredeyiz?
 
-Tüm fazlar tamamlandı (Faz 9: ses ve uyarı iyileştirmeleri, 23.12 gece). 91 test geçiyor.
+Tüm fazlar tamamlandı (Faz 9: ses ve uyarı iyileştirmeleri, 23.12 gece). 96 test geçiyor.
 Projede yazılı olup yapılmamış görev kalmadı (README "Gelecek Çalışmalar" kapsam dışı fikirlerdir).
 
 ## Kamera / Ses Testleri (23.12.2026 akşam, kullanıcı)

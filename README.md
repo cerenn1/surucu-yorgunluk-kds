@@ -176,11 +176,15 @@ oturum başında bir kez hazırlanır (~0.3 sn). Kurulu değilse pyttsx3 sesine 
 
 | Aşama | Ne zaman | Ses |
 |---|---|---|
-| 1 | Mikro uyku başladı (göz ≥ 1.5 sn kapalı) | Hızlı 3'lü bip + sesli mesaj |
-| 2 | +1.5 sn sonra hâlâ kapalı | Daha tiz (2400 Hz), sık bip serileri |
-| 3 | +3 sn sonra hâlâ kapalı | Aralıksız iki tonlu alarm |
+| 1 | Mikro uyku başladı (göz ≥ 1.5 sn kapalı) | Orta şiddet (genlik 0.35), aralıklı 3'lü bip (1800/1200 Hz) + sesli mesaj |
+| 2 | +1.5 sn sonra hâlâ kapalı | Yüksek şiddet (0.70), daha tiz (2400 Hz), ardışık sık bip |
+| 3 | +3 sn sonra hâlâ kapalı | En yüksek şiddet (1.0), aralıksız siren (2000–3200 Hz) |
 
-Gözler açılınca, `R` ya da `Q` ile alarm en geç ~0.15 sn içinde susar. Yüz kameradan kaybolursa (baş düşmüş
+`winsound.Beep` ses şiddetini değiştiremediği için alarm sesleri `numpy` + `wave` ile bellekte WAV olarak üretilir.
+Python, bellekteki sesi eşzamansız çalamadığından WAV'lar bir kez geçici klasöre yazılır.
+`PlaySound(SND_ASYNC | SND_LOOP)` ile döngüde çalınır. Genlik, sistem ses düzeyine göre bağıldır.
+Gözler açılınca, `R` ya da `Q` ile `SND_PURGE` sesi hemen keser. Bu çağrılar ayrı bir iş parçacığında yapılır,
+böylece kamera görüntüsü takılmaz. Yüz kameradan kaybolursa (baş düşmüş
 olabilir) süren alarm kesilmez. Aşama arttıkça ekran kenarlığı da kalınlaşır.
 
 **Şoför Vardiya Değişimi Önerisi**, şu koşullardan biri oluşunca verilir:
@@ -312,11 +316,11 @@ Başka bir kayıt klasörü için: `KDS_LOG_DIR=yol/logs streamlit run dashboard
 
 ## Testler
 
-Kamera gerektirmeyen **91 test** vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
+Kamera gerektirmeyen **96 test** vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
 
 - **Algoritma:** uyanık sürücü, göz kırpma, mikro uyku, esneme ve konuşma, baş düşmesi, ayna kontrolü, uzun yana
   veya aşağı bakış, kişiselleştirme, poz kalibrasyonu.
-- **Karar ve kayıt:** uyarı bekleme ve tekrar süreleri, kademeli alarmın aşamaları ve susması, ses kanalının
+- **Karar ve kayıt:** uyarı bekleme ve tekrar süreleri, kademeli alarmın aşamaları, ses şiddeti, frekansı ve sürekliliği ile susması, ses kanalının
   beklemeden çalması (taklit `winsound`), Türkçe ses seçimi, yüz kaybı uyarısı, vardiya önerisi, CSV yazımı, karne,
   eski kayıtlarla uyumluluk, PDF rapor.
 - **Dayanıklılık:** kamera açılamaması, model indirilememesi veya bozuk olması, eksik profil.
