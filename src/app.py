@@ -194,7 +194,7 @@ def _run_system(driver_name, attention, alerts, log, pose_recal):
                     frame = render_alert_hud(frame, decision)
             frame = render_status_hints(frame, landmarks is not None, bright.label == "Karanlık",
                                         night_mode)
-            draw_texts(frame, [(f"FPS {fps:4.1f}", (20, 34), GREEN if fps >= 15 else YELLOW, 14)])
+            frame = render_top_bar(frame, fps)
 
             key = cam.show(frame)
             if key in (ord("q"), ord("Q"), 27) or cam.window_closed():
@@ -231,6 +231,16 @@ def render_pose_recal_hud(frame, recal, now, face_found):
     if recal.failure:
         texts.append((f"Tekrar: {recal.failure}", (w // 2 - 240, h // 2 + 4), YELLOW, 16, 1))
     return draw_texts(frame, texts)
+
+
+SHORTCUTS = "Q: Çıkış   N: Gece   C: CLAHE   M: Ağ   R: Poz kalibrasyonu"
+
+
+def render_top_bar(frame, fps):
+    """Sol üst: kısayollar + FPS, açık arka planda da okunsun diye koyu yarı saydam şerit üzerinde."""
+    panel(frame, 10, 8, 470, 56, alpha=0.75)
+    return draw_texts(frame, [(SHORTCUTS, (20, 14), (225, 225, 225), 14),
+                              (f"FPS {fps:4.1f}", (20, 34), GREEN if fps >= 15 else YELLOW, 15, 1)])
 
 
 def render_status_hints(frame, face_found, dark, night_mode):
@@ -278,7 +288,6 @@ def render_risk_hud(frame, st, face_found, monitor):
             panel(frame, 12, h - 66, 250, h - 38, alpha=0.75)
             texts.append((f"PERCLOS ısınıyor: {monitor.perclos.coverage:.0f}/{config.PERCLOS_WARMUP_SEC:.0f} sn",
                           (20, h - 62), YELLOW, 16))
-    texts.append(("Q: Çıkış  N: Gece  C: CLAHE  M: Ağ  R: Poz kalibrasyonu", (20, 16), GRAY, 14))
     return draw_texts(frame, texts)
 
 
