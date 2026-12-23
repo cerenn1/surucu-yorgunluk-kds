@@ -293,7 +293,7 @@ Başka bir kayıt klasörü için: `KDS_LOG_DIR=yol/logs streamlit run dashboard
 
 ## Testler
 
-Kamera gerektirmeyen **79 test** vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
+Kamera gerektirmeyen **80 test** vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
 
 - **Algoritma:** uyanık sürücü, göz kırpma, mikro uyku, esneme ve konuşma, baş düşmesi, ayna kontrolü, uzun yana
   veya aşağı bakış, kişiselleştirme, poz kalibrasyonu.
