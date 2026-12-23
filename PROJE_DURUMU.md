@@ -95,21 +95,26 @@ Gerçek kayıt analizinden çıkan bulgular: (1) profildeki Yaw_base eskimiş �
 - [x] **5. Doğrulama matrisi** `docs/DOGRULAMA.md` (12 senaryo, TP/FP/FN, duyarlılık, yanlış alarm/dk)
 - [x] **6. README** güncellendi (canlı akış, notebook bağlantısı, PDF, hata durumları, testler, doğrulama)
 - [x] Testler: 65 test (uçtan uca kamerasız döngü testi dahil), hepsi geçiyor
-- [ ] Kamerayla elle deneme: poz kalibrasyonu ekranı, mikro uyku, esneme, yüz kaybı, PDF raporu
+- [x] Kamerayla doğrulandı (23.12, ekran görüntüleri): **31.1 FPS** (önce ~9), **mikro uyku** 3.2 sn → anında kırmızı,
+      **poz kalibrasyonu** ekranı
+- [ ] **ERTELENDİ (kamera + ses gerekiyor):** esneme sayacı, konuşma filtresi (konuşma esneme sayılmamalı),
+      kameradan çıkınca 3 sn sonra sarı uyarı, sesli alarmların duyulması, PDF raporun gerçek oturumla kontrolü
 - [ ] `docs/DOGRULAMA.md` tablosunu gerçek sayılarla doldurma
 - [ ] (İsteğe bağlı, 8. madde) `G` tuşuyla gerçek durumu işaretleyip TP/FP/FN'yi otomatik hesaplama
 
+## Faz 8 — Son Gün (23.12.2026 Çarşamba, son commit: 23:59)
+
+- [ ] 1. HUD okunurluk: sol üst kısayol satırı ve FPS yazısının arkasına koyu yarı saydam şerit
+- [ ] 2. Etiketleme tuşu (`G`): gerçek göz kapama işaretlenir, CSV'ye yazılır, TP/FP/FN otomatik hesaplanır
+- [ ] 3. Streamlit Filo / Yönetici Paneli (`dashboard.py`): karneler, riskli saatler, olay dağılımı, PDF indirme
+
 ## Şu An Neredeyiz?
 
-Faz 1–6 ve teslim öncesi iyileştirmelerin 1–7. maddeleri tamamlandı ve GitHub'a gönderildi.
-Kamerayla deneme ve doğrulama sayılarını girmek kullanıcıda.
+Faz 8 başladı. Kamera/ses gerektiren testlerin bir kısmı kullanıcı tarafından ertelendi (yukarıda işaretli).
 
 ## Sonraki Adım
 
-1. Notebook'u baştan çalıştır (yeni modüller için 2. hücreden itibaren), bölüm 6'da poz kalibrasyonunu ve
-   mikro uyku / esneme / yüz kaybı senaryolarını dene, bölüm 8'de PDF'i aç.
-2. `docs/DOGRULAMA.md` senaryolarını koş ve tabloyu doldur. Eşik ayarı gerekirse yalnızca `src/config.py`.
-3. Vakit kalırsa: 8. madde (etiketleme tuşu) veya README'ye ekran görüntüsü / PDF örneği.
+Faz 8 maddeleri sırayla; ertelenen kamera/ses testleri kullanıcı müsait olunca.
 
 ## Notlar
 
