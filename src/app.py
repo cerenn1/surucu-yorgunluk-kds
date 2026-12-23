@@ -10,6 +10,7 @@ app.py — Tam sistem canlı uygulaması (Faz 2-5).
 Kayıtlı kişisel profil gerekir (önce Faz 1 / run_phase1 ile kalibrasyon).
 Akış: 3 sn poz kalibrasyonu (S ile atlanır) → izleme.
 Kısayollar: Q/ESC çıkış · N gece simülasyonu · C CLAHE · M yüz ağı · R poz kalibrasyonu + skorları sıfırla
+            G doğrulama etiketi: "şu an gerçekten göz kapatıyorum" (bas: başla, tekrar bas: bitir)
 """
 import time
 from contextlib import nullcontext
@@ -100,6 +101,7 @@ def _run_system(driver_name, attention, alerts, log, pose_recal):
     last_face_t = time.monotonic()
     cam_lost_since, reopened = None, False
     fps, last_frame_t = 0.0, None
+    label = False            # G tuşu: gerçek göz kapama etiketi (otomatik TP/FP/FN için, evaluation.py)
 
     # Kayıt dosyası ilk açılır, son kapanır: kamera/model hatasında da düzgün kapanır
     with (logger or nullcontext()), FaceMeshDetector() as detector, CameraSession() as cam:
@@ -173,7 +175,7 @@ def _run_system(driver_name, attention, alerts, log, pose_recal):
                         decision = alert_mgr.update(now, state, att)
                     last_face_t = now
                     if logger:
-                        logger.log(now, state, att, decision, pose, fps=fps)
+                        logger.log(now, state, att, decision, pose, fps=fps, label=label)
                 else:
                     lost = now - last_face_t
                     if lost > FACE_LOST_RESET_SEC and state is not None:
@@ -185,7 +187,7 @@ def _run_system(driver_name, attention, alerts, log, pose_recal):
                     if alert_mgr:   # ≥ 3 sn yüz yoksa "Yüz algılanamıyor" uyarısı
                         decision = alert_mgr.update(now, None, None, face_lost_sec=lost)
                     if logger:
-                        logger.log(now, decision=decision, face=False, fps=fps)
+                        logger.log(now, decision=decision, face=False, fps=fps, label=label)
 
                 frame = render_risk_hud(frame, state, landmarks is not None, monitor)
                 if att_monitor:
@@ -194,7 +196,7 @@ def _run_system(driver_name, attention, alerts, log, pose_recal):
                     frame = render_alert_hud(frame, decision)
             frame = render_status_hints(frame, landmarks is not None, bright.label == "Karanlık",
                                         night_mode)
-            frame = render_top_bar(frame, fps)
+            frame = render_top_bar(frame, fps, label)
 
             key = cam.show(frame)
             if key in (ord("q"), ord("Q"), 27) or cam.window_closed():
@@ -205,6 +207,8 @@ def _run_system(driver_name, attention, alerts, log, pose_recal):
                 enhancer.enabled = not enhancer.enabled
             elif key in (ord("m"), ord("M")):
                 show_mesh = not show_mesh
+            elif key in (ord("g"), ord("G")):
+                label = not label
             elif key in (ord("s"), ord("S")) and phase == "POZ":
                 print("Poz kalibrasyonu atlandı, kayıtlı bazal kullanılıyor.")
                 start_monitoring(profile)
@@ -233,14 +237,21 @@ def render_pose_recal_hud(frame, recal, now, face_found):
     return draw_texts(frame, texts)
 
 
-SHORTCUTS = "Q: Çıkış   N: Gece   C: CLAHE   M: Ağ   R: Poz kalibrasyonu"
+SHORTCUTS = "Q: Çıkış   N: Gece   C: CLAHE   M: Ağ   R: Poz kalibrasyonu   G: Etiket"
 
 
-def render_top_bar(frame, fps):
-    """Sol üst: kısayollar + FPS, açık arka planda da okunsun diye koyu yarı saydam şerit üzerinde."""
-    panel(frame, 10, 8, 470, 56, alpha=0.75)
-    return draw_texts(frame, [(SHORTCUTS, (20, 14), (225, 225, 225), 14),
-                              (f"FPS {fps:4.1f}", (20, 34), GREEN if fps >= 15 else YELLOW, 15, 1)])
+def render_top_bar(frame, fps, label=False):
+    """
+    Sol üst: kısayollar + FPS (+ etiket açıksa kırmızı rozet), açık arka planda da
+    okunsun diye koyu yarı saydam şerit üzerinde.
+    """
+    panel(frame, 10, 8, 545, 56, alpha=0.75)
+    texts = [(SHORTCUTS, (20, 14), (225, 225, 225), 14),
+             (f"FPS {fps:4.1f}", (20, 34), GREEN if fps >= 15 else YELLOW, 15, 1)]
+    if label:
+        cv2.rectangle(frame, (110, 33), (365, 53), (40, 40, 200), -1)
+        texts.append(("ETİKET: GÖZ KAPALI (G: bitir)", (118, 35), WHITE, 14))
+    return draw_texts(frame, texts)
 
 
 def render_status_hints(frame, face_found, dark, night_mode):
