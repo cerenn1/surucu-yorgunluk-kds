@@ -6,8 +6,9 @@ Müzik kullanılmaz. Yalnızca kısa, otomotiv tipi sesler:
   KIRMIZI : hızlı 3'lü alarm bip'i  + "Yüksek yorgunluk, en yakın güvenli yerde hemen mola verin"
   MİKRO UYKU: alarm anında, sonra mesaj; gözler kapalı kaldıkça alarm kademeli şiddetlenir.
               Alarm sesleri numpy ile bellekte WAV olarak üretilir (winsound.Beep şiddeti değiştiremez) ve
-              PlaySound ile eşzamansız döngüde çalınır: 1. aşama genlik 0.35 aralıklı bip, 2. aşama 0.70
-              tiz ve sık bip, 3. aşama 1.0 aralıksız siren. Gözler açılınca SND_PURGE ile susar.
+              PlaySound ile eşzamansız döngüde çalınır. Üç aşamada da sabit 1000 Hz ton: 1. aşama genlik
+              0.40 aralıklı bip, 2. aşama 0.70 daha sık bip, 3. aşama 1.0 aralıksız düz ton.
+              Gözler açılınca SND_PURGE ile susar.
 
 Ses çıkışı bir "backend" üzerinden yapılır. Gerçek backend iki ayrı iş parçacığı kullanır:
   bip kanalı : bekleme olmadan çalar; kırmızı, bekleyen sarıyı geçersiz kılar; kademeli alarmı çalar
