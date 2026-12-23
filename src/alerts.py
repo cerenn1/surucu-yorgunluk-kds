@@ -269,18 +269,32 @@ class SoundBackend:
 
     @staticmethod
     def _write_alarm_files():
-        """Üç aşamanın WAV'ı bellekte üretilir ve bir kez geçici klasöre yazılır."""
+        """Üç aşamanın WAV'ı bellekte üretilir ve geçici klasöre yazılır.
+
+        Dosya adı içeriğin özetini taşır (alarm_<aşama>_<özet>.wav): ses değişirse ad da değişir, eski bir
+        ses asla çalınmaz. Klasördeki eski alarm dosyaları silinir. (Önceki sürüm dosyayı yalnızca boyut
+        değişince yeniliyordu; eşit uzunluktaki eski siren dosyası bu yüzden kalmıştı.)
+        """
         try:
+            import hashlib
             folder = os.path.join(tempfile.gettempdir(), "surucu_kds_alarm")
             os.makedirs(folder, exist_ok=True)
             files = {}
             for stage in (1, 2, 3):
-                path = os.path.join(folder, f"alarm_{stage}_{int(100 * config.ALARM_GAIN[stage])}.wav")
                 data = alarm_wav(stage)
-                if not os.path.exists(path) or os.path.getsize(path) != len(data):
+                digest = hashlib.sha1(data).hexdigest()[:10]
+                path = os.path.join(folder, f"alarm_{stage}_{digest}.wav")
+                if not os.path.exists(path):
                     with open(path, "wb") as f:
                         f.write(data)
                 files[stage] = path
+            keep = {os.path.basename(p) for p in files.values()}
+            for name in os.listdir(folder):
+                if name.endswith(".wav") and name not in keep:
+                    try:
+                        os.remove(os.path.join(folder, name))
+                    except OSError:
+                        pass                     # başka bir oturum çalıyor olabilir
             return files
         except Exception as e:
             print("Alarm sesleri hazırlanamadı (yalnızca bip):", e)
@@ -450,6 +464,7 @@ class AlertManager:
         self.advisor.reset()
         self.counts = {YELLOW: 0, RED: 0}
         self._shown = NONE
+        self._quiet_until = float("-inf")
         self.escalator.reset()
         if getattr(self, "_alarm_stage", 0):     # R tuşu: süren alarm susar
             set_alarm = getattr(self.backend, "set_alarm", None)
@@ -503,6 +518,13 @@ class AlertManager:
             if set_alarm:
                 set_alarm(stage)
 
+        shown = level if held else NONE
+        if _RANK[shown] < _RANK[self._shown]:
+            self._silence_voice()                # uyarı seviyesi düştü: süren/bekleyen mesaj susar
+            if self._shown == RED:
+                self._quiet_until = t + config.VOICE_QUIET_AFTER_RED_SEC
+        self._shown = shown
+
         fired = False
         if held:
             cooldown = (config.ALERT_RED_COOLDOWN_SEC if level == RED
@@ -513,12 +535,10 @@ class AlertManager:
                 fired = True
                 self.counts[level] += 1
                 self.advisor.register(t, level, microsleep=new_microsleep)
-                self.backend.play(level, message)
+                # Kırmızıdan yeni çıkıldıysa daha düşük seviyenin mesajı okunmaz (yalnızca bip + ekran)
+                quiet = _RANK[level] < _RANK[RED] and t < self._quiet_until
+                self.backend.play(level, None if quiet else message)
 
-        shown = level if held else NONE
-        if _RANK[shown] < _RANK[self._shown]:
-            self._silence_voice()                # uyarı seviyesi düştü: süren/bekleyen mesaj susar
-        self._shown = shown
 
         shift, shift_due = self.advisor.update(t)
         if shift_due:

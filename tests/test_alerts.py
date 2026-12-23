@@ -165,6 +165,16 @@ class TestAlerts(unittest.TestCase):
         self.assertEqual(d.shift.tier, 3)
         self.assertIn("mikro uyku", d.shift.reason)
 
+    def test_no_speech_right_after_red_ends(self):
+        """Göz açılınca PERCLOS yüksek kalır → sarı; Tolga hemen yeniden konuşmamalı (yalnızca bip)."""
+        self.mgr.update(0.0, closed_eyes(True, new=True), None)          # mikro uyku: kırmızı + mesaj
+        self.assertEqual(self.fake.calls[-1], (RED, config.ALERT_MSG_MICROSLEEP))
+        drive(self.mgr, 3, fat("ORTA"), t0=0.5)                           # gözler açık, seviye Orta
+        yellow = [c for c in self.fake.calls if c[0] == YELLOW]
+        self.assertEqual(yellow, [(YELLOW, None)])                        # bip var, konuşma yok
+        drive(self.mgr, 30, fat("ORTA"), t0=3.6)                          # sessizlik süresi bitti
+        self.assertIn((YELLOW, config.ALERT_MSG_YELLOW_FATIGUE), self.fake.calls)
+
     def test_voice_silenced_when_eyes_open_or_level_drops(self):
         self.fake.silenced = 0
         self.fake.silence_voice = lambda: setattr(self.fake, "silenced", self.fake.silenced + 1)
@@ -291,6 +301,19 @@ class TestSoundBackend(unittest.TestCase):
         self.assertLess(time.monotonic() - t, 0.05)
         self.assertTrue(self.wait_for(lambda: ws.sounds[-1] == (None, ws.SND_PURGE)))
 
+    def test_alarm_files_are_content_named_and_old_ones_removed(self):
+        """Ses değişirse dosya adı da değişir; eski (ör. siren) dosyası kalmaz ve çalınmaz."""
+        import os
+        folder = os.path.dirname(self.b._alarm_files[3])
+        stale = os.path.join(folder, "alarm_3_100.wav")
+        with open(stale, "wb") as f:
+            f.write(b"eski")
+        files = SoundBackend._write_alarm_files()
+        self.assertFalse(os.path.exists(stale))
+        for stage, path in files.items():
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), alarm_wav(stage))
+
     def test_no_extra_beep_while_alarm_loops(self):
         """Mikro uykuda alarm WAV'ı çalarken tek seferlik bip eklenmez (yalnızca mesaj)."""
         self.b.set_alarm(1)
@@ -319,6 +342,7 @@ class TestAlarmSound(unittest.TestCase):
         """Siren dalgalanması yok: üç aşamada da aynı sabit kokpit tonu."""
         for s in (1, 2, 3):
             self.assertAlmostEqual(self.dominant_freq(s), config.ALARM_FREQ_HZ, delta=30)
+        self.assertLessEqual(config.ALARM_FREQ_HZ, 1200)                  # ciddi, aşırı tiz olmayan ton
         y = alarm_samples(3)                                       # 3. aşamada anlık frekans sabit
         crossings = np.where(np.diff(np.signbit(y)))[0]
         periods = np.diff(crossings[::2])

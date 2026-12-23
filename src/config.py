@@ -145,9 +145,11 @@ ALARM_STAGE3_SEC = 3.0           # (göz toplam ~4.5 sn kapalı)
 # Aşama başına ses şiddeti (WAV genliği, 0–1; sistem ses düzeyine göre bağıldır) — winsound.Beep şiddeti
 # değiştiremediği için alarm numpy ile bellekte WAV olarak üretilir ve PlaySound ile döngüde çalınır
 ALARM_GAIN = {1: 0.40, 2: 0.70, 3: 1.0}
-ALARM_FREQ_HZ = 2000             # Üç aşamada da sabit, tek frekanslı kokpit bip tonu (siren dalgalanması yok)
+ALARM_FREQ_HZ = 1000             # Üç aşamada da sabit, tek frekanslı kokpit bip tonu (siren yok, aşırı tiz değil)
 ALARM_BEEP_MS = {1: (200, 600), 2: (150, 150)}   # (bip, ara) ms — aşama arttıkça ara kısalır; 3: aralıksız
 VOICE_REPEAT_SEC = 20.0          # Aynı sesli mesaj bu süre içinde tekrar okunmaz (bip yine çalar)
+VOICE_QUIET_AFTER_RED_SEC = 15.0 # Kırmızıdan (mikro uyku) çıkınca bu süre daha düşük seviye mesajı okunmaz:
+                                 # göz açılınca PERCLOS hâlâ yüksek → sarıya düşer; sürücü üst üste konuşma duymasın
 
 ALERT_MSG_YELLOW = "Lütfen yola odaklanın"                    # dikkat dağınıklığı (sarı)
 # Yorgunlukta seviyeye göre yönlendirici mesajlar (yalnızca "mola verin" yerine ne zaman/nerede)
