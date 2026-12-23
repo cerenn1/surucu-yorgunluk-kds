@@ -42,11 +42,31 @@ def driver_from_filename(path) -> str:
     return m.group(1).replace("_", " ") if m else ""
 
 
-def recommendation(card: dict, shift_reason: str) -> str:
+def shift_info(df) -> tuple:
+    """İlk vardiya önerisinin (gerekçe, oturum saniyesi); öneri yoksa ("", None).
+
+    CSV'deki gerekçe o anki pencereyi anlatır ve her yeni uyarıda güncellenir; rapor ilkini
+    zamanıyla verir, oturum toplamı ayrıca karneden yazılır (çelişkili sayı görünmesin diye).
+    """
+    rows = df[df["vardiya_onerisi"] != ""] if "vardiya_onerisi" in df else df.iloc[0:0]
+    if rows.empty:
+        return "", None
+    return str(rows["vardiya_onerisi"].iloc[0]), float(rows["t_sn"].iloc[0])
+
+
+def _mmss(sec: float) -> str:
+    sec = int(round(sec))
+    return f"{sec // 60:02d}:{sec % 60:02d}"
+
+
+def recommendation(card: dict, shift_reason: str, shift_t: float = None) -> str:
     m, letter = card["metrics"], card["grade"][0]
     lines = []
     if shift_reason:
-        lines.append(f"Oturumda şoför değişimi önerildi ({shift_reason}).")
+        when = f"ilk öneri {_mmss(shift_t)}, " if shift_t is not None else ""
+        first = shift_reason[0].lower() + shift_reason[1:]
+        lines.append(f"Oturumda şoför değişimi önerildi ({when}o anda {first}).\n"
+                     f"  Oturum boyunca toplam {m['red_alerts']} kırmızı ve {m['yellow_alerts']} sarı uyarı verildi.")
     if m["microsleeps"]:
         lines.append(f"{m['microsleeps']} mikro uyku tespit edildi: sürüşe devam etmeden önce dinlenme gereklidir.")
     if m["yawns"] >= config.YAWN_WARN_COUNT:
@@ -107,8 +127,7 @@ def _summary_page(df, card, driver, csv_path):
     ax.text(0.81, 0.862, f"Not: {letter_txt}", fontsize=12, weight="bold", color=color, ha="center", va="top")
     ax.text(0.81, 0.836, desc.replace(", ", ",\n", 1), fontsize=8.5, color=color, ha="center", va="top")
 
-    shift_vals = [s for s in df["vardiya_onerisi"] if s]
-    shift_reason = shift_vals[0] if shift_vals else ""
+    shift_reason, shift_t = shift_info(df)
     events = [
         ["Mikro uyku (≥ %.1f sn göz kapalı)" % config.MICROSLEEP_SEC, str(m["microsleeps"])],
         ["Esneme", str(m["yawns"])],
@@ -117,7 +136,7 @@ def _summary_page(df, card, driver, csv_path):
         ["Ortalama / en yüksek yorgunluk skoru", f"{m['mean_fatigue']} / {m['max_fatigue']}"],
         ["Kırmızı seviyede geçen süre", f"%{m['red_time_pct']}"],
         ["Yüz görülemeyen süre", f"%{m['face_lost_pct']}"],
-        ["Şoför değişimi önerisi", "EVET" if shift_reason else "Hayır"],
+        ["Şoför değişimi önerisi", f"EVET (ilk öneri {_mmss(shift_t)})" if shift_reason else "Hayır"],
     ]
     if m.get("mean_fps") is not None:
         events.append(["Ortalama işleme hızı", f"{m['mean_fps']} FPS"])
@@ -134,7 +153,7 @@ def _summary_page(df, card, driver, csv_path):
     y = _table(ax, rows, ["Gösterge", "Değer", "Katsayı", "Ceza"], [0.42, 0.14, 0.28, 0.16], y - 0.052)
 
     ax.text(0, y - 0.025, "Değerlendirme ve Öneri", fontsize=13, weight="bold", va="top")
-    ax.text(0, y - 0.055, recommendation(card, shift_reason), fontsize=9.5, va="top", linespacing=1.6, wrap=True)
+    ax.text(0, y - 0.055, recommendation(card, shift_reason, shift_t), fontsize=9.5, va="top", linespacing=1.6, wrap=True)
 
     ax.text(0, 0.0, f"Oluşturulma: {datetime.now():%d.%m.%Y %H:%M}   ·   Bu rapor karar destek amaçlıdır; "
             "sürücünün ve işletmenin sorumluluğunu ortadan kaldırmaz.", fontsize=7.5, color="#78909c")

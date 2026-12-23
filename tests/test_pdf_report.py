@@ -61,6 +61,22 @@ class TestPdfReport(unittest.TestCase):
             self.assertIn("mikro uyku", text)
             self.assertIn("şoför değişimi", text)
 
+    def test_shift_text_uses_session_totals(self):
+        """Gerekçe ilk önerideki pencere sayısını taşır; rapor toplamı da yazmalı (çelişki olmasın)."""
+        import pandas as pd
+        from src.pdf_report import shift_info
+        df = pd.DataFrame({"t_sn": [1.0, 10.5, 13.8, 41.1],
+                           "vardiya_onerisi": ["", "Son 10 dk içinde 2 kırmızı uyarı",
+                                               "Son 10 dk içinde 3 kırmızı uyarı", "Son 10 dk içinde 6 kırmızı uyarı"]})
+        reason, t = shift_info(df)
+        self.assertEqual((reason, t), ("Son 10 dk içinde 2 kırmızı uyarı", 10.5))
+        card = {"metrics": {"red_alerts": 6, "yellow_alerts": 1, "microsleeps": 0, "yawns": 0,
+                            "distractions": 0, "face_lost_pct": 0}, "grade": "C — riskli"}
+        text = recommendation(card, reason, t)
+        self.assertIn("ilk öneri 00:10", text)
+        self.assertIn("toplam 6 kırmızı", text)
+        self.assertEqual(shift_info(df.iloc[:1]), ("", None))
+
 
 if __name__ == "__main__":
     unittest.main()
