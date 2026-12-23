@@ -152,6 +152,7 @@ ALERT_MSG_SHIFT = "Şoför değişimi önerilir"
 # ---------------------------------------------------------------
 LOG_INTERVAL_SEC = 0.5           # Normal satır aralığı; uyarı/olay anları her zaman yazılır
 PDF_AUTO_REPORT = True           # Oturum bitince logs/ altına PDF Sürücü Güvenlik Raporu üret
+EVAL_TOLERANCE_SEC = 1.0         # Doğrulama: etiket bitişinden sonra bu kadar içinde gelen tespit de TP sayılır
 # Karne cezaları (100'den düşülür, her biri üst sınırlı)
 SCORE_PENALTY = {
     "mean_fatigue":   (0.5, 30),  # ortalama yorgunluk skoru × 0.5, en fazla 30 puan
