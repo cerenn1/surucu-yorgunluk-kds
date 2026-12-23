@@ -46,6 +46,22 @@ FN = denenen − TP
 Tek tek kontrol için CSV'de olay anları `mikro_uyku_olay`, `esneme_olay`, `dikkat_olay` ve `uyari_tetik`
 sütunlarında `1` olarak işaretlidir, zamanı `t_sn` sütunundadır.
 
+### Otomatik sayım: G tuşu ile etiketleme (mikro uyku / göz kapama)
+
+Elle saymak yerine gerçek durumu test sırasında işaretleyin:
+
+1. `run_system` oturumunda gözünüzü kapatmaya başlarken **G**'ye basın, açınca tekrar **G**'ye basın.
+   Etiket açıkken ekranın sol üstünde kırmızı **ETİKET: GÖZ KAPALI** rozeti görünür. Etiket CSV'nin `etiket` sütununa yazılır.
+2. Etiket dışındaki sürede normal sürün. Bu sürede gelen her mikro uyku alarmı yanlış alarm (FP) sayılır.
+3. Oturum sonunda notebook bölüm 9 (`src/evaluation.py`) şunları hesaplar:
+   - **Olay düzeyi:** etiket aralığında (bitişten sonra `EVAL_TOLERANCE_SEC` = 1 sn tolerans) mikro uyku alarmı → TP,
+     yoksa FN. Etiket dışındaki alarm → FP. Duyarlılık, kesinlik, F1, ortalama tespit gecikmesi ve yanlış alarm/dk.
+     1.5 sn'den kısa etiketler tasarım gereği mikro uyku olamayacağı için değerlendirme dışıdır.
+   - **Süre düzeyi:** sistemin `goz_kapali` kararı ile etiket süre ağırlıklı karşılaştırılır.
+4. Çıktının son satırı sonuç matrisine (bölüm 4) doğrudan yapıştırılacak biçimdedir.
+
+Bu yöntem S3, S9a ve S10 senaryoları için önerilir. Tuşa basma tepki süresi (~0.2–0.3 sn) gecikmeye eklenir.
+
 ## 3. Senaryo Protokolü
 
 | # | Senaryo | Nasıl yapılır | Beklenen tepki | Tekrar |
