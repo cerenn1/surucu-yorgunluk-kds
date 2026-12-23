@@ -22,6 +22,9 @@ geometrik ölçümler ve kişiselleştirilmiş eşikler kurulur.
 - **Filo / yönetici paneli:** `streamlit run dashboard.py` ile tüm sürüşlerin karneleri, riskli saatler, olay
   dağılımı ve tek tıkla PDF indirme tek ekranda.
 - **Ölçülebilir doğruluk:** test sırasında `G` tuşuyla gerçek göz kapama işaretlenir, TP/FP/FN otomatik hesaplanır.
+  `G` yalnızca test/doğrulama aracıdır (bkz. Klavye kısayolları), sürücü için değildir.
+- **Kademeli alarm ve Türkçe ses:** Gözler kapalı kaldıkça alarm şiddetlenir ve aralıksız alarma döner. Gözler
+  açılınca hemen susar. Sesli mesajlar Windows'un Türkçe sesiyle (Microsoft Tolga) çevrimdışı okunur.
 - **Dayanıklılık:** Kamera açılmazsa ya da koparsa, model inmezse veya yüz kaybolursa program çökmez, anlaşılır
   Türkçe mesaj ve yönlendirme verir.
 
@@ -154,15 +157,31 @@ Kısa ayna kontrolleri olay sayılmaz. Uzun bir bakış bir kez sayılır.
 
 | Seviye | Koşul | Ses | Mesaj |
 |---|---|---|---|
-| Sarı | Yorgunluk Orta, dikkat Orta veya dikkat olayı | tek kısa bip | "Lütfen yola odaklanın" |
-| Kırmızı | Yorgunluk Yüksek | 3'lü alarm | "Yorgunluk tespit edildi, mola verin" |
+| Sarı | Yorgunluk Orta | tek kısa bip | "Yorgunluk tespit edildi, en geç 30 dakika içinde en yakın güvenli yerde mola verin" |
+| Sarı | Dikkat Orta veya dikkat olayı | tek kısa bip | "Lütfen yola odaklanın" |
+| Kırmızı | Yorgunluk Yüksek | 3'lü alarm | "Yüksek yorgunluk, en yakın güvenli yerde hemen mola verin" |
 | Kırmızı | Dikkat Yüksek | 3'lü alarm | "Tehlikeli dikkat dağınıklığı, yola odaklanın" |
-| Kırmızı (anında) | Mikro uyku | 3'lü alarm | "Yorgunluk tespit edildi, mola verin" |
+| Kırmızı (anında) | Mikro uyku | 3'lü alarm → kademeli alarm | "Uyuklama tespit edildi, gözlerinizi açın ve ilk güvenli yerde durun" |
 | Sarı | Yüz ≥ 3 sn görülemedi | tek kısa bip | "Yüz algılanamıyor, lütfen yola bakın" |
 
-Bir seviyenin uyarıya dönüşmesi için **1.5 sn** kesintisiz sürmesi gerekir, bu anlık titremeleri eler. Aynı seviyedeki uyarı
+Sarı seviyenin uyarıya dönüşmesi için **1.5 sn**, kırmızının **0.75 sn** kesintisiz sürmesi gerekir. Bu anlık titremeleri eler. Aynı seviyedeki uyarı
 sarıda 12 sn, kırmızıda 6 sn geçmeden tekrarlanmaz. Mikro uyku ve yüz kaybı kendi süre şartlarıyla doğrulandığı için bu
-beklemeye tabi değildir. Ses ayrı iş parçacığında çalar, kamera görüntüsü donmaz.
+beklemeye tabi değildir.
+
+**Ses sırası ve gecikme:** Bip, ayrı bir kanalda beklemeden çalar ve kırmızı uyarı, bekleyen sarıyı geçer.
+Sesli mesaj bip bittikten sonra okunur ve yeni bir mesaj eskisini keser. Türkçe ses (Microsoft Tolga, OneCore)
+oturum başında bir kez hazırlanır (~0.3 sn). Kurulu değilse pyttsx3 sesine düşülür. Kamera görüntüsü donmaz.
+
+**Kademeli alarm (mikro uyku):** Gözler kapalı kaldıkça alarm şiddetlenir.
+
+| Aşama | Ne zaman | Ses |
+|---|---|---|
+| 1 | Mikro uyku başladı (göz ≥ 1.5 sn kapalı) | Hızlı 3'lü bip + sesli mesaj |
+| 2 | +1.5 sn sonra hâlâ kapalı | Daha tiz (2400 Hz), sık bip serileri |
+| 3 | +3 sn sonra hâlâ kapalı | Aralıksız iki tonlu alarm |
+
+Gözler açılınca, `R` ya da `Q` ile alarm en geç ~0.15 sn içinde susar. Yüz kameradan kaybolursa (baş düşmüş
+olabilir) süren alarm kesilmez. Aşama arttıkça ekran kenarlığı da kalınlaşır.
 
 **Şoför Vardiya Değişimi Önerisi**, şu koşullardan biri oluşunca verilir:
 kesintisiz sürüş **≥ 4.5 saat** (AB sürüş süresi sınırı) **veya** son 10 dk'da **≥ 3 kırmızı** **veya** **≥ 6 toplam** uyarı.
@@ -289,15 +308,16 @@ Başka bir kayıt klasörü için: `KDS_LOG_DIR=yol/logs streamlit run dashboard
 | M | Yüz ağını göster/gizle |
 | R | Kalibrasyon ekranında yeniden kalibre eder. İzleme ekranında poz kalibrasyonunu tekrarlar ve skorları sıfırlar |
 | S | Oturum başı poz kalibrasyonunu atlar (kayıtlı bazal kullanılır) |
-| G | Doğrulama etiketi: "şu an gerçekten göz kapatıyorum" (bas: başla, tekrar bas: bitir). Üst şeritte kırmızı rozet |
+| G | **Yalnızca test/doğrulama:** testi yapan kişi "şu an gerçekten göz kapatıyorum" diye işaretler (bas: başla, tekrar bas: bitir). Üst şeritte kırmızı rozet çıkar ve etiket CSV'ye yazılır. Uyarı ya da alarm üretmez, tespiti etkilemez. Gerçek sürüşte kullanılmaz; `src/evaluation.py`'ye doğru yanıtı (ground truth) verir |
 
 ## Testler
 
-Kamera gerektirmeyen **80 test** vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
+Kamera gerektirmeyen **91 test** vardır. Zaman dışarıdan verildiği için senaryolar sahte veriyle simüle edilir:
 
 - **Algoritma:** uyanık sürücü, göz kırpma, mikro uyku, esneme ve konuşma, baş düşmesi, ayna kontrolü, uzun yana
   veya aşağı bakış, kişiselleştirme, poz kalibrasyonu.
-- **Karar ve kayıt:** uyarı bekleme ve tekrar süreleri, yüz kaybı uyarısı, vardiya önerisi, CSV yazımı, karne,
+- **Karar ve kayıt:** uyarı bekleme ve tekrar süreleri, kademeli alarmın aşamaları ve susması, ses kanalının
+  beklemeden çalması (taklit `winsound`), Türkçe ses seçimi, yüz kaybı uyarısı, vardiya önerisi, CSV yazımı, karne,
   eski kayıtlarla uyumluluk, PDF rapor.
 - **Dayanıklılık:** kamera açılamaması, model indirilememesi veya bozuk olması, eksik profil.
 - **Uçtan uca:** canlı döngü sahte kamera ve sahte saatle çalıştırılır. Poz kalibrasyonu, yüz kaybı, mikro uyku,

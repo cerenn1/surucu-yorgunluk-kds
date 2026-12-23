@@ -1,7 +1,7 @@
 # Doğrulama ve Test Matrisi
 
 Bu belge, sistemin gerçek kamerayla **ne kadar doğru tespit yaptığını** ve **ne sıklıkla yanlış alarm verdiğini**
-ölçmek için kullanılan test protokolüdür. Birim testleri (`tests/`, 80 test) algoritmanın mantığını sahte veriyle
+ölçmek için kullanılan test protokolüdür. Birim testleri (`tests/`, 91 test) algoritmanın mantığını sahte veriyle
 doğrular. Bu matris ise gerçek kişi, kamera ve ışık koşullarındaki performansı ölçer.
 
 `____` ile işaretli alanlar test sırasında doldurulur.
@@ -48,7 +48,13 @@ sütunlarında `1` olarak işaretlidir, zamanı `t_sn` sütunundadır.
 
 ### Otomatik sayım: G tuşu ile etiketleme (mikro uyku / göz kapama)
 
-Elle saymak yerine gerçek durumu test sırasında işaretleyin:
+Elle saymak yerine gerçek durumu test sırasında işaretleyin.
+
+> **`G` yalnızca test/doğrulama aracıdır, sürücü için değildir.** Uyuyakalan bir sürücünün tuşa basması beklenmez.
+> Testi yapan kişi bilinçli olarak gözünü kapatırken "şu an gerçekten kapalı" diye işaretler. Bu, sistemin
+> kararıyla karşılaştırılacak doğru yanıttır (ground truth). Etiket yalnızca CSV'nin `etiket` sütununa yazılır.
+> Tespit, uyarı ve alarm mantığı onu hiç okumaz (`src/app.py`: `label` yalnızca kayda ve üst şerit rozetine
+> gider). Bu yüzden `G`'ye basmak bir alarm ya da bildirim üretmez.
 
 1. `run_system` oturumunda gözünüzü kapatmaya başlarken **G**'ye basın, açınca tekrar **G**'ye basın.
    Etiket açıkken ekranın sol üstünde kırmızı **ETİKET: GÖZ KAPALI** rozeti görünür. Etiket CSV'nin `etiket` sütununa yazılır.
@@ -94,7 +100,7 @@ Bu yöntem S3, S9a ve S10 senaryoları için önerilir. Tuşa basma tepki süres
 | S9a | Gözlük + mikro uyku | 10 | ____ | ____ | ____ | ____ | ____ | ____ | ____ | |
 | S9b | Gözlük + esneme | 10 | ____ | ____ | ____ | ____ | ____ | ____ | ____ | |
 | S10 | Düşük ışık + mikro uyku | 10 | ____ | ____ | ____ | ____ | ____ | ____ | ____ | Yüz kaybı %: ____ |
-| S11 | Yüz kaybı | 5 | ✓ | ____ | ____ | ____ | ____ | ____ | ____ | |
+| S11 | Yüz kaybı | 5 | ✓ (ses dahil) | ____ | ____ | ____ | ____ | ____ | ____ | |
 | S12 | Kamera kopması | 3 | ____ | ____ | ____ | – | ____ | – | – | |
 
 İşaretler: `✓` = canlı gözlemle çalıştığı doğrulandı, ancak tekrarlar sayılmadı (bkz. 4.2). `____` = ölçülmedi.
@@ -129,15 +135,13 @@ Bu yöntem S3, S9a ve S10 senaryoları için önerilir. Tuşa basma tepki süres
 | `G` etiketi | Kırmızı "ETİKET: GÖZ KAPALI (G: bitir)" rozeti görünüyor, etiket CSV'ye yazılıyor |
 | Esneme (S5) | Ağız tam açıkken (HUD'da MAR 100) "esniyor" uyarısı ve sayaç artışı görüldü |
 | Konuşma (S6) | Konuşma sırasında HUD'da MAR en çok 42 görüldü (eşik 50 → esneme sayılmaz) |
-| Yüz kaybı (S11) | "YÜZ ALGILANAMADI — kameraya bakın" yazısı ve "Ölçüm bekleniyor..." paneli görüldü. Sesli sarı uyarı fark edilmedi (bkz. not) |
-| Mikro uyku ve vardiya | "Yorgunluk tespit edildi, mola verin" ve "ŞOFÖR DEĞİŞİMİ ÖNERİLİR" canlıda görüldü |
+| Yüz kaybı (S11) | "YÜZ ALGILANAMADI — kameraya bakın" yazısı ve "Ölçüm bekleniyor..." paneli görüldü. Tam sistemde (bölüm 6) 3 sn sonra sarı çerçeve, "! Yüz algılanamıyor, lütfen yola bakın" bandı ve sesli uyarı doğrulandı (FPS 17.2) |
+| Mikro uyku ve vardiya | O zamanki "Yorgunluk tespit edildi, mola verin" mesajı ve "ŞOFÖR DEĞİŞİMİ ÖNERİLİR" canlıda görüldü (mesajlar sonradan seviyeye göre yönlendirici hâle getirildi) |
 | Filo paneli | `streamlit run dashboard.py` tarayıcıda kontrol edildi |
 
-**Not (S11):** Sarı uyarı ve sesi yalnızca uyarıların açık olduğu çağrıda üretilir
-(`run_system(name)`, notebook bölüm 6). Bölüm 5'teki `run_phase2(name)` uyarıları ve kaydı kapalı çalıştırır.
-O modda yüz kaybında yalnızca ekrandaki yazı görünür. 23.12 tarihli tek kayıtta (S3) yüz kaybı satırı yoktur.
-Bu yüzden sesli uyarının bölüm 6 ile ayrıca denenmesi önerilir. Davranış uçtan uca testte doğrulanıyor
-(`tests/test_app_loop.py`).
+**Not (S11):** İlk denemede sesli uyarı fark edilmedi; büyük olasılıkla uyarıların kapalı olduğu bölüm 5 (`run_phase2`)
+kullanılmıştı. Tam sistemle (bölüm 6, `run_system`) tekrarlanan testte sarı çerçeve, uyarı bandı ve ses doğrulandı
+(FPS 17.2). Uçtan uca testte de doğrulanıyor (`tests/test_app_loop.py`).
 
 ### Özet
 
@@ -171,3 +175,4 @@ Bir eşik değiştirilirse ilgili senaryolar yeniden koşulur ve tablo güncelle
 | HUD çizimi (kare başına) | ~63 ms | ~7 ms (harf önbelleği) |
 | Yüz ağı çizimi (kare başına) | ~23 ms | ~3 ms (tek `polylines`) |
 | Kalibrasyon sırasında FPS | ~9 FPS (45 kare / 5 sn) | ~10.0 FPS (23.12, kamera ile ölçüldü; canlı izlemede 10.1–16.9, yüz yokken 17.3) |
+| Mikro uyku eşiği (`MICROSLEEP_SEC` = 1.5 sn) | S3 kaydında etiketsiz, kendiliğinden göz kapanmaları 0.05–1.08 sn sürdü | Eşik korundu: 1.2 sn'de yanlış alarm payı yalnızca 0.12 sn kalıyordu. Gecikme ses tarafında kısaltıldı (kırmızı bekleme 1.5 → 0.75 sn, bip beklemeden çalar, Türkçe ses önceden hazır) |
