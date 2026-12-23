@@ -182,7 +182,10 @@ Gerçek kayıt analizinden çıkan bulgular: (1) profildeki Yaw_base eskimiş �
   - [x] **Göz açılınca Tolga hemen konuşuyordu:** PERCLOS %69.8 → seviye sarıya düşüyor ve sarı mesaj okunuyordu.
         Kırmızıdan çıkınca 15 sn düşük seviye mesajı okunmuyor, yalnızca bip çalıyor (`config.VOICE_QUIET_AFTER_RED_SEC`)
   - [x] README: proje aşamaları, doğrulama sonuçları, konuşma kuralları, şoför değişimi kullanımı. 104 test
-- [ ] Kullanıcı: yeni 1000 Hz alarmı ve göz açılınca sessizliği kamerayla dinleme
+- [x] Canlı testte doğrulandı (23.12, ~23:20): kademeli öneri kutusu, 1000 Hz sabit tonlu alarm, Tolga'nın
+      susması ve sessizlik süresi, 3 sayfalık PDF (İleriye Yönelik Önlem Planı dahil)
+- [x] Notebook açıklamaları güncellendi (faz tablosu, Faz 4 mesajları ve alarm, kademeli öneri, şoför değişimi,
+      3 sayfalık PDF, `G` notu). Kod hücreleri ve çıktılar değiştirilmedi
 - Not (vardiya değişiminde yeni şoför): Yüz tanıma yok. Profil `run_system(ad)` başında adla yüklenir; oturum
   ortasında şoför değişirse sistem bunu anlamaz ve eski şoförün EAR/MAR bazalıyla devam eder (R yalnızca pozu
   yeniler). Doğru kullanım: Q ile oturumu kapat (eski şoförün CSV ve PDF'i ayrı kalır), yeni şoför için
@@ -215,7 +218,7 @@ Projede yazılı olup yapılmamış görev kalmadı (README "Gelecek Çalışmal
 
 ## Sonraki Adım
 
-Kamerayla Faz 9 dinleme kontrolü, ardından teslim. İsteğe bağlı olarak S3, her kapanmada `G`'ye basılarak tekrarlanabilir (kesinliği netleştirmek için).
+Teslim (23.12.2026, 23:59). İsteğe bağlı olarak S3, her kapanmada `G`'ye basılarak tekrarlanabilir (kesinliği netleştirmek için).
 
 ## Notlar
 
