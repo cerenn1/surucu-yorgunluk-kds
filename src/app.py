@@ -355,9 +355,14 @@ def render_alert_hud(frame, decision):
         for i, line in enumerate(lines):
             texts.append((line, (w // 2 - 310, top + 8 + i * line_h), color, size, 2))
     if decision.shift:
-        panel(frame, 10, 140, 460, 215, color=(0, 0, 120), alpha=0.75)
-        texts += [("ŞOFÖR DEĞİŞİMİ ÖNERİLİR", (20, 146), WHITE, 22),
-                  (decision.shift.reason, (20, 178), WHITE, 15)]
+        # Kademeli öneri: 1 kısa mola/takip (koyu sarı), 2 dinlenme + yedek şoför (turuncu), 3 değişim (kırmızı)
+        tier = getattr(decision.shift, "tier", 3)
+        bg = {1: (0, 90, 110), 2: (0, 70, 150), 3: (0, 0, 120)}.get(tier, (0, 0, 120))
+        lines = wrap_text(decision.shift.message.upper(), 19, 430)[:2]
+        bottom = 146 + 26 * len(lines) + 30
+        panel(frame, 10, 140, 460, bottom, color=bg, alpha=0.75)
+        texts += [(line, (20, 146 + 26 * i), WHITE, 19) for i, line in enumerate(lines)]
+        texts.append((decision.shift.reason, (20, 146 + 26 * len(lines) + 6), WHITE, 15))
     return draw_texts(frame, texts)
 
 

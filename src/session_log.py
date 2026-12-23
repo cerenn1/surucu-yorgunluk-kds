@@ -16,7 +16,7 @@ from . import config
 COLUMNS = ["zaman", "t_sn", "yuz", "ear", "mar", "pitch", "yaw", "perclos",
            "yorgunluk_skor", "yorgunluk_seviye", "dikkat_tur", "dikkat_skor",
            "dikkat_seviye", "dikkat_olay", "uyari_seviye", "uyari_tetik", "vardiya_onerisi",
-           "kapali_sn", "mikro_uyku_olay", "esneme_olay", "fps", "goz_kapali", "etiket"]
+           "kapali_sn", "mikro_uyku_olay", "esneme_olay", "fps", "goz_kapali", "etiket", "vardiya_kademe"]
 
 
 def _safe(name: str) -> str:
@@ -66,6 +66,7 @@ class SessionLogger:
             d.shift.reason if d and d.shift else "",
             r(f and f.closed_sec, 2), int(bool(f and f.new_microsleep)), int(bool(f and f.new_yawn)),
             r(fps, 1), int(closed), int(label),
+            d.shift.tier if d and d.shift else 0,
         ])
         self._f.flush()
         self.rows += 1
