@@ -8,5 +8,6 @@ matplotlib>=3.8         # zaman bazlı grafikler
 pyttsx3>=2.90           # çevrimdışı kısa sesli uyarılar
 Pillow>=10.0            # HUD'da Türkçe karakterli metin
 jupyter>=1.0
+streamlit>=1.40         # filo / yönetici paneli (dashboard.py); altair grafikleri onunla gelir
 # Bip sesleri için Python'un yerleşik 'winsound' modülü kullanılır (yalnızca Windows);
 # diğer işletim sistemlerinde terminal zili ile sessizce devam edilir.
