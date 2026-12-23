@@ -104,8 +104,12 @@ Gerçek kayıt analizinden çıkan bulgular: (1) profildeki Yaw_base eskimiş �
 
 ## Faz 8 — Son Gün (23.12.2026 Çarşamba, son commit: 23:59)
 
-- [ ] 1. HUD okunurluk: sol üst kısayol satırı ve FPS yazısının arkasına koyu yarı saydam şerit
-- [ ] 2. Etiketleme tuşu (`G`): gerçek göz kapama işaretlenir, CSV'ye yazılır, TP/FP/FN otomatik hesaplanır
+- [x] 1. HUD okunurluk: sol üst kısayol satırı ve FPS yazısı koyu yarı saydam şerit üzerinde (`render_top_bar`)
+- [x] 2. Etiketleme tuşu (`G`): gerçek göz kapama işaretlenir (üst şeritte kırmızı rozet), CSV'ye `etiket` ve
+      `goz_kapali` sütunları yazılır; `src/evaluation.py` mikro uyku TP/FP/FN, duyarlılık, kesinlik, gecikme,
+      yanlış alarm/dk ve süre düzeyi doğruluğu hesaplar; notebook bölüm 9; `docs/DOGRULAMA.md` yöntemi.
+      Testler: `tests/test_evaluation.py` + uçtan uca döngü testinde G basışı (71 test geçiyor)
+      - [ ] ERTELENDİ: gerçek kamerayla G etiketli bir S3 oturumu koşup tabloya otomatik satırı yapıştırmak
 - [ ] 3. Streamlit Filo / Yönetici Paneli (`dashboard.py`): karneler, riskli saatler, olay dağılımı, PDF indirme
 
 ## Şu An Neredeyiz?
