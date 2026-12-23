@@ -39,7 +39,8 @@ class SessionLogger:
 
     def log(self, t: float, fatigue=None, attention=None, decision=None,
             pose=None, face: bool = True, fps=None, label: bool = False):
-        """label: doğrulama etiketi — sürücü G tuşuyla 'şu an gerçekten göz kapatıyorum' dedi mi."""
+        """label: doğrulama etiketi — testi yapan kişi G tuşuyla 'şu an gerçekten göz kapatıyorum' dedi mi
+        (yalnızca test/doğrulama; uyarı mantığını etkilemez)."""
         if self._t0 is None:
             self._t0 = t
         closed = bool(fatigue and fatigue.eye_closed)

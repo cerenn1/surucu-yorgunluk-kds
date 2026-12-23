@@ -13,7 +13,7 @@ Kısayollar: Q/ESC çıkış · N gece simülasyonu · C CLAHE · M yüz ağı �
             G doğrulama etiketi: "şu an gerçekten göz kapatıyorum" (bas: başla, tekrar bas: bitir)
 """
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 
 import cv2
 
@@ -28,7 +28,8 @@ from .geometry import draw_pose_axis, estimate_head_pose, mean_ear, mouth_aspect
 from .pdf_report import create_pdf_report
 from .preprocessing import LightingEnhancer, simulate_night
 from .session_log import SessionLogger
-from .ui import CYAN, GRAY, GREEN, RED, WHITE, YELLOW, draw_texts, panel, progress_bar
+from .ui import (CYAN, GRAY, GREEN, RED, WHITE, YELLOW, draw_texts, panel, progress_bar,
+                 text_width, wrap_text)
 
 LEVEL_COLOR = {"DUSUK": GREEN, "ORTA": YELLOW, "YUKSEK": RED}
 PANEL_ALPHA = 0.78          # Sağ panellerin koyuluğu (açık arka planda okunabilirlik)
@@ -101,10 +102,15 @@ def _run_system(driver_name, attention, alerts, log, pose_recal):
     last_face_t = time.monotonic()
     cam_lost_since, reopened = None, False
     fps, last_frame_t = 0.0, None
-    label = False            # G tuşu: gerçek göz kapama etiketi (otomatik TP/FP/FN için, evaluation.py)
+    # G tuşu: YALNIZCA test/doğrulama aracı. Testi yapan kişi "şu an gerçekten göz kapatıyorum" diye
+    # işaretler (ground truth); CSV'ye yazılır ve evaluation.py TP/FP/FN hesaplar. Tespit, uyarı ve alarm
+    # mantığına hiçbir etkisi yoktur; gerçek sürüşte sürücünün basması beklenmez.
+    label = False
 
     # Kayıt dosyası ilk açılır, son kapanır: kamera/model hatasında da düzgün kapanır
-    with (logger or nullcontext()), FaceMeshDetector() as detector, CameraSession() as cam:
+    # Q/ESC, pencere kapatma veya hata: süren kademeli alarm hemen susar (_silence_on_exit)
+    with (logger or nullcontext()), _silence_on_exit(alert_mgr), FaceMeshDetector() as detector, \
+            CameraSession() as cam:
         while True:
             ok, frame = cam.read()
             if not ok or frame is None:
@@ -224,6 +230,15 @@ def _run_system(driver_name, attention, alerts, log, pose_recal):
     return state
 
 
+@contextmanager
+def _silence_on_exit(alert_mgr):
+    try:
+        yield
+    finally:
+        if alert_mgr:
+            alert_mgr.stop()
+
+
 def render_pose_recal_hud(frame, recal, now, face_found):
     """Oturum başı poz kalibrasyonu ekranı."""
     h, w = frame.shape[:2]
@@ -330,9 +345,15 @@ def render_alert_hud(frame, decision):
     texts = []
     if decision.level in (ALERT_YELLOW, ALERT_RED):
         color = YELLOW if decision.level == ALERT_YELLOW else RED
-        cv2.rectangle(frame, (0, 0), (w - 1, h - 1), color, 8)
-        panel(frame, w // 2 - 330, h - 130, w // 2 + 330, h - 70, color=(0, 0, 0), alpha=0.7)
-        texts.append((f"! {decision.message}", (w // 2 - 310, h - 122), color, 30, 2))
+        cv2.rectangle(frame, (0, 0), (w - 1, h - 1), color, 8 + 4 * getattr(decision, "alarm_stage", 0))
+        # Uzun yönlendirici mesajlar (ör. "... 30 dakika içinde ... mola verin") en çok 2 satıra kaydırılır
+        size = 30 if text_width(f"! {decision.message}", 30) <= 620 else 24
+        lines = wrap_text(f"! {decision.message}", size, 620)[:2]
+        line_h = size + 8
+        top = h - 70 - 20 - line_h * len(lines)
+        panel(frame, w // 2 - 330, top, w // 2 + 330, h - 70, color=(0, 0, 0), alpha=0.7)
+        for i, line in enumerate(lines):
+            texts.append((line, (w // 2 - 310, top + 8 + i * line_h), color, size, 2))
     if decision.shift:
         panel(frame, 10, 140, 460, 215, color=(0, 0, 120), alpha=0.75)
         texts += [("ŞOFÖR DEĞİŞİMİ ÖNERİLİR", (20, 146), WHITE, 22),

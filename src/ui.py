@@ -137,6 +137,26 @@ def draw_texts(frame: np.ndarray, items: list) -> np.ndarray:
     return frame
 
 
+def text_width(text: str, size: int) -> float:
+    """Metnin piksel genişliği (HUD yerleşimi için)."""
+    return _font(size).getlength(text)
+
+
+def wrap_text(text: str, size: int, max_width: int) -> list:
+    """Metni kelime sınırından, verilen genişliğe sığacak satırlara böler."""
+    lines, cur = [], ""
+    for word in text.split():
+        trial = f"{cur} {word}".strip()
+        if cur and text_width(trial, size) > max_width:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = trial
+    if cur:
+        lines.append(cur)
+    return lines
+
+
 def panel(frame: np.ndarray, x1: int, y1: int, x2: int, y2: int,
           color=(20, 20, 20), alpha: float = 0.55) -> None:
     """Yarı saydam arka plan kutusu (yerinde)."""
